@@ -1,0 +1,13 @@
+[
+  {
+    "study_id": "MTBLS14099",
+    "instruments": [
+      "Bruker compact"
+    ],
+    "pulse_sequences": [],
+    "has_presat": false,
+    "bruker_dirs": 0,
+    "bruker_dir_samples": [],
+    "topspin_version": null
+  }
+]

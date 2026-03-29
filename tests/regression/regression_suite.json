@@ -1,0 +1,321 @@
+{
+  "version": "1.0",
+  "description": "AnyNMR regression test suite (M3.5 Step 4)",
+  "created": "2026-03-23",
+  "notes": [
+    "全 3 ベンダー × 代表実験タイプ × ソフトウェアバージョンをカバーする 16 件の代表サブセット。",
+    "各エントリの expected フィールドはゴールデン値。コード変更後に破綻しないことを確認する。",
+    "bf_min/bf_max: 基本周波数 (MHz) の許容範囲 (±0.5%)",
+    "sw_hz_min/sw_hz_max: スイープ幅 Hz の許容範囲。0/0 はチェックなし。",
+    "npts: 期待データ点数。0 はチェックなし。",
+    "nucleus: 期待核種文字列 (大文字小文字を区別しない前方一致)。空文字はチェックなし。",
+    "snr_min: 最低 SNR 閾値。0 はチェックなし (WARN 期待ケースに使用)。",
+    "expected_status: 'pass' または 'warn' (B021 のような既知 WARN ケース)。"
+  ],
+  "entries": [
+    {
+      "id": "V001",
+      "vendor": "Varian",
+      "nucleus": "1H",
+      "experiment": "presat",
+      "software_version": "VnmrJ_unknown",
+      "rel_path": "data/external/1H_S0_1_10_MMAq_23ago18.fid",
+      "description": "Varian VnmrJ; 1H presat; sfrq=599.73MHz; in-house",
+      "expected": {
+        "bf_min": 598.5,
+        "bf_max": 601.0,
+        "sw_hz_min": 5000,
+        "sw_hz_max": 12000,
+        "npts": 0,
+        "nucleus": "1H",
+        "snr_min": 20,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "WB1D001",
+      "vendor": "varian",
+      "nucleus": "13C",
+      "experiment": "s2pul",
+      "software_version": "",
+      "rel_path": "data/external/ST000101_wb_1d_vari/ST000101/Carbon_1D_RAW/MixA1_2hrC.fid",
+      "description": "Metabolomics Workbench ST000101; Varian 13C s2pul 150.8MHz",
+      "expected": {
+        "bf_min": 149.0,
+        "bf_max": 152.0,
+        "sw_hz_min": 15000,
+        "sw_hz_max": 45000,
+        "npts": 0,
+        "nucleus": "13C",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "ZN_V001",
+      "vendor": "Varian",
+      "nucleus": "C13",
+      "experiment": "s2pul",
+      "software_version": "?",
+      "rel_path": "data/external/zenodo_zenodo_5818507_Digital_research_materials_of_spectral_data_for_th/Fids_for_article/4a-j/4f-13c/CARBON_01.fid",
+      "description": "Zenodo 5818507; Varian 13C s2pul; ~100.6MHz",
+      "expected": {
+        "bf_min": 99.0,
+        "bf_max": 102.0,
+        "sw_hz_min": 15000,
+        "sw_hz_max": 45000,
+        "npts": 0,
+        "nucleus": "",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B001",
+      "vendor": "Bruker",
+      "nucleus": "1H",
+      "experiment": "noesypr1d",
+      "software_version": "TopSpin_2.1",
+      "rel_path": "data/external/Sh22_AQ_12C_01/11",
+      "description": "MTBLS1 Sh22 urine; Bruker TopSpin 2.1; noesypr1d; BF1=600.2MHz; TD=65536 (npts=TD/2=32768 complex)",
+      "expected": {
+        "bf_min": 599.0,
+        "bf_max": 602.0,
+        "sw_hz_min": 11000,
+        "sw_hz_max": 13000,
+        "npts": 32768,
+        "nucleus": "1H",
+        "snr_min": 100,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B007",
+      "vendor": "Bruker",
+      "nucleus": "1H",
+      "experiment": "zgpr30.pm",
+      "software_version": "TopSpin_3.2",
+      "rel_path": "data/external/MTBLS2188_bruker_presat/1001",
+      "description": "MTBLS2188 presat; Bruker TopSpin 3.2; BF1=800.13MHz; TD=65536 (npts=32768 complex)",
+      "expected": {
+        "bf_min": 799.0,
+        "bf_max": 802.0,
+        "sw_hz_min": 15000,
+        "sw_hz_max": 18000,
+        "npts": 32768,
+        "nucleus": "1H",
+        "snr_min": 500,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B010",
+      "vendor": "Bruker",
+      "nucleus": "1H",
+      "experiment": "zg",
+      "software_version": "TopSpin_4.3.0",
+      "rel_path": "data/external/HV_PTELHW_topspin4/RAW_Cpd1_Cpd1_1H",
+      "description": "Harvard Dataverse; TopSpin 4.3.0; BF1=1100.66MHz; TD=262144 (npts=131072 complex); float64 (DTYPA=2)",
+      "expected": {
+        "bf_min": 1099.0,
+        "bf_max": 1102.0,
+        "sw_hz_min": 16000,
+        "sw_hz_max": 19000,
+        "npts": 131072,
+        "nucleus": "1H",
+        "snr_min": 100,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B013",
+      "vendor": "Bruker",
+      "nucleus": "1H",
+      "experiment": "zgig",
+      "software_version": "TopSpin_4.2.0",
+      "rel_path": "data/external/HV_HXRZIY_topspin4/RawNMRDataSpreadSheets_009_FA255_acetoned6_QMqHNMR_Bruker-Fourier80_No25_BrukerFourier80_n1-1-1",
+      "description": "Harvard Dataverse; TopSpin 4.2.0; Bruker Fourier 80; BF1=80.14MHz; TD=16384 (npts=8192 complex); float64",
+      "expected": {
+        "bf_min": 79.0,
+        "bf_max": 82.0,
+        "sw_hz_min": 1500,
+        "sw_hz_max": 2500,
+        "npts": 8192,
+        "nucleus": "1H",
+        "snr_min": 30,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B016",
+      "vendor": "Bruker",
+      "nucleus": "13C",
+      "experiment": "zgpg",
+      "software_version": "TopSpin_unknown",
+      "rel_path": "data/external/MTBLS247_bruker_13C/Sh00_AQ_12CGln_107_12",
+      "description": "MTBLS247 Bruker AVANCE III 600MHz; 13C zgpg; BF1=150.92MHz; SW_h=36057.7Hz",
+      "expected": {
+        "bf_min": 149.0,
+        "bf_max": 152.0,
+        "sw_hz_min": 34000,
+        "sw_hz_max": 38000,
+        "npts": 0,
+        "nucleus": "13C",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B018",
+      "vendor": "Bruker",
+      "nucleus": "1H",
+      "experiment": "zggppeso",
+      "software_version": "TopSpin 4.1.3",
+      "rel_path": "data/external/bmrb_bruker/bmse012681",
+      "description": "BMRB bmse012681; TopSpin 4.1.3; 1H zggppeso water suppression; 600MHz; TD=32768 (npts=16384 complex)",
+      "expected": {
+        "bf_min": 598.0,
+        "bf_max": 602.0,
+        "sw_hz_min": 6000,
+        "sw_hz_max": 10000,
+        "npts": 16384,
+        "nucleus": "1H",
+        "snr_min": 1000,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "MRRC-B-TS13",
+      "vendor": "Bruker",
+      "nucleus": "29Si",
+      "experiment": "zg",
+      "software_version": "TopSpin_1.3",
+      "rel_path": "data/external/MRRC_Bruker/TOPSPIN-1.3/1",
+      "description": "MRRC; Bruker TopSpin 1.3 (legacy); 29Si zg; BF1=19.89MHz — 多核種・レガシー互換性確認",
+      "expected": {
+        "bf_min": 19.0,
+        "bf_max": 21.0,
+        "sw_hz_min": 0,
+        "sw_hz_max": 0,
+        "npts": 0,
+        "nucleus": "29Si",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "MRRC-B-XWIN",
+      "vendor": "Bruker",
+      "nucleus": "13C",
+      "experiment": "zgpg30",
+      "software_version": "XwinNMR_unknown",
+      "rel_path": "data/external/MRRC_Bruker/XwinNMR/1D",
+      "description": "MRRC; XWIN-NMR (1990年代レガシー); 13C zgpg30; BF1=75.47MHz; SW_h≈17986Hz",
+      "expected": {
+        "bf_min": 74.0,
+        "bf_max": 77.0,
+        "sw_hz_min": 17000,
+        "sw_hz_max": 30000,
+        "npts": 0,
+        "nucleus": "13C",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "J001",
+      "vendor": "JEOL",
+      "nucleus": "1H",
+      "experiment": "zg",
+      "software_version": "Delta_5.x",
+      "rel_path": "data/external/Rutin_NMRdata_400MHz_DMSOd6_Jeol/Rutin_NMRdata_400MHz_DMSOd6_Jeol/Rutin_3080ug200uL_DMSOd6_qHNMR_400MHz_Jeol.jdf",
+      "description": "JEOL Delta 5.x; 1H qHNMR; BF=399.78MHz; 30930pts; DMSO-d6; in-house Rutin",
+      "expected": {
+        "bf_min": 398.0,
+        "bf_max": 401.0,
+        "sw_hz_min": 7000,
+        "sw_hz_max": 12000,
+        "npts": 30930,
+        "nucleus": "1H",
+        "snr_min": 500,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "J002",
+      "vendor": "JEOL",
+      "nucleus": "13C",
+      "experiment": "13C-zg",
+      "software_version": "Delta_5.x",
+      "rel_path": "data/external/Rutin_NMRdata_400MHz_DMSOd6_Jeol/Rutin_NMRdata_400MHz_DMSOd6_Jeol/Rutin_3080ug200uL_DMSOd6_13CNMR_400MHz_Jeol.jdf",
+      "description": "JEOL Delta 5.x; 13C NMR; BF=100.52MHz; DMSO-d6; in-house Rutin",
+      "expected": {
+        "bf_min": 99.0,
+        "bf_max": 102.0,
+        "sw_hz_min": 24000,
+        "sw_hz_max": 34000,
+        "npts": 0,
+        "nucleus": "13C",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "CCS_0038",
+      "vendor": "JEOL",
+      "nucleus": "19F",
+      "experiment": "zg",
+      "software_version": "Delta",
+      "rel_path": "data/external/chemserv_jeol_research/KFulfer/0.065M Zn(OTf)2_diglyme_Fluorine-1-1.jdf",
+      "description": "JEOL Delta; 19F zg; Centre College chemserv research; ~376MHz",
+      "expected": {
+        "bf_min": 370.0,
+        "bf_max": 390.0,
+        "sw_hz_min": 0,
+        "sw_hz_max": 0,
+        "npts": 0,
+        "nucleus": "19F",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "CCS_0047",
+      "vendor": "JEOL",
+      "nucleus": "13C",
+      "experiment": "dept135",
+      "software_version": "Delta",
+      "rel_path": "data/external/chemserv_jeol_research/JWorkman/Dept test_DEPT135-1-1.jdf",
+      "description": "JEOL Delta; 13C DEPT-135; Centre College chemserv research",
+      "expected": {
+        "bf_min": 95.0,
+        "bf_max": 115.0,
+        "sw_hz_min": 0,
+        "sw_hz_max": 0,
+        "npts": 0,
+        "nucleus": "13C",
+        "snr_min": 3,
+        "expected_status": "pass"
+      }
+    },
+    {
+      "id": "B021",
+      "vendor": "Bruker",
+      "nucleus": "1H",
+      "experiment": "zg",
+      "software_version": "TopSpin_2.1",
+      "rel_path": "data/external/MRRC_Bruker/TOPSPIN-2.1/4",
+      "description": "MRRC TopSpin 2.1; 1H zg solid-state MAS; BF1=400.15MHz; TD=2988 (npts=1494 complex); SW=100kHz; BYTORDA=1 (BE); 既知WARN (SNR<10)",
+      "expected": {
+        "bf_min": 399.0,
+        "bf_max": 401.5,
+        "sw_hz_min": 90000,
+        "sw_hz_max": 110000,
+        "npts": 1494,
+        "nucleus": "1H",
+        "snr_min": 0,
+        "expected_status": "warn"
+      }
+    }
+  ]
+}

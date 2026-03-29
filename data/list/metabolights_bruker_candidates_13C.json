@@ -1,0 +1,85 @@
+[
+  {
+    "study_id": "MTBLS194",
+    "instruments": [
+      "Bruker APEX-Qe 9.4T"
+    ],
+    "pulse_sequences": [],
+    "assay_nuclei": [],
+    "has_presat": false,
+    "bruker_dirs": 0,
+    "bruker_dir_samples": [],
+    "topspin_version": null,
+    "nuc1": ""
+  },
+  {
+    "study_id": "MTBLS247",
+    "instruments": [
+      "Bruker AVANCE III 600 MHz spectrometer"
+    ],
+    "pulse_sequences": [
+      "1D 13C with power-gated decoupling (zgpg)"
+    ],
+    "assay_nuclei": [
+      "13C"
+    ],
+    "has_presat": false,
+    "bruker_dirs": 5,
+    "bruker_dir_samples": [
+      {
+        "dir": "Sh00_AQ_12CGln_107/12",
+        "path": "FILES/Sh00_AQ_12CGln_107/12",
+        "acqus_info": {
+          "topspin_version": "unknown",
+          "nuc1": "13C",
+          "instrum": "spect",
+          "bf1": 150.92041,
+          "sw_hz": 36057.6923076923,
+          "td": 65356,
+          "pulprog": "zgpg"
+        }
+      },
+      {
+        "dir": "Sh00_AQ_12CGln_107/100012",
+        "path": "FILES/Sh00_AQ_12CGln_107/100012",
+        "acqus_info": {
+          "topspin_version": "unknown",
+          "nuc1": "13C",
+          "instrum": "spect",
+          "bf1": 150.92041,
+          "sw_hz": 36057.6923076923,
+          "td": 65536,
+          "pulprog": "zgpg"
+        }
+      },
+      {
+        "dir": "Sh00_AQ_12CGln_108/12",
+        "path": "FILES/Sh00_AQ_12CGln_108/12",
+        "acqus_info": {
+          "topspin_version": "unknown",
+          "nuc1": "13C",
+          "instrum": "spect",
+          "bf1": 150.92041,
+          "sw_hz": 36057.6923076923,
+          "td": 65356,
+          "pulprog": "zgpg"
+        }
+      }
+    ],
+    "topspin_version": "unknown",
+    "nuc1": "13C"
+  },
+  {
+    "study_id": "MTBLS291",
+    "instruments": [
+      "Bruker maXis UHR-ToF"
+    ],
+    "pulse_sequences": [],
+    "assay_nuclei": [],
+    "has_presat": false,
+    "bruker_dirs": 0,
+    "bruker_dir_samples": [],
+    "topspin_version": null,
+    "nuc1": ""
+  }
+]
