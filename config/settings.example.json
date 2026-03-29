@@ -1,0 +1,65 @@
+{
+  "_note": "Copy to config/settings.json and edit. Priority: env vars > settings.json > defaults",
+  "runtime": {
+    "eval_mode": "prod"
+  },
+  "input": {
+    "data_path": "",
+    "vendor": "auto"
+  },
+  "processing": {
+    "window_function": "exponential",
+    "_window_function_note": "Values: 'none' | 'exponential'/'em' | 'gaussian'/'gm' | 'sine' | 'matched'",
+    "line_broadening": 0.3,
+    "gaussian_broadening": 0.1,
+    "matched_t2star": 0.08,
+    "_matched_t2star_note": "Matched filter time constant (s). Required when window_function='matched' in main pipeline.",
+    "matched_lb_scale": 1.0,
+    "_matched_lb_scale_note": "Equivalent lb scaling for matched filter. lb_equiv = matched_lb_scale / (pi * matched_t2star)",
+    "matched_lb_auto": false,
+    "_matched_lb_auto_note": "If true, auto-search matched_lb_scale by maximizing SNR before applying matched window.",
+    "matched_lb_candidates": [0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
+    "_matched_lb_candidates_note": "Candidate lbScale values scanned when matched_lb_auto=true.",
+    "matched_snr_noise_frac": 0.05,
+    "_matched_snr_noise_frac_note": "noiseFrac passed to estimateSNR during matched_lb_scale auto-search.",
+    "matched_opt_objective": "snr_lw",
+    "_matched_opt_objective_note": "Optimization objective: 'snr' | 'snr_lw' (SNR plus linewidth penalty).",
+    "matched_lw_penalty_weight": 0.5,
+    "_matched_lw_penalty_weight_note": "Penalty weight for linewidth broadening in objective='snr_lw'.",
+    "matched_lw_ref_hz": 3.0,
+    "_matched_lw_ref_hz_note": "Reference linewidth (Hz) above which penalty starts in objective='snr_lw'.",
+    "matched_stat": "median",
+    "_matched_stat_note": "Reducer for peaks.fit_t2star when applyWindow('matched') is called outside main pipeline.",
+    "zero_fill_factor": 2,
+    "auto_phase": false,
+    "baseline_correction": "none",
+    "_baseline_correction_note": "Values: 'none' | 'poly' | 'als' | 'snip'",
+    "baseline_order": 5,
+    "baseline_als_lambda": 1e6,
+    "_baseline_als_lambda_note": "ALS smoothness. Typical: 1e3 (crowded) to 1e7 (sparse). Data-dependent.",
+    "baseline_als_p_asym": 0.01,
+    "_baseline_als_p_asym_note": "ALS asymmetry weight. Smaller = lower envelope. Typical: 0.001–0.05.",
+    "baseline_snip_niter": 50,
+    "_baseline_snip_niter_note": "SNIP iterations = max background window half-width (pts). Larger = broader background.",
+    "peak_picking": false,
+    "_peak_picking_note": "Run pickPeaks after FFT+phase+baseline. Required before peak_fitting.",
+    "peak_fitting": false,
+    "_peak_fitting_note": "Run fitPeaks (Lorentzian/Voigt) after peak_picking. Requires Curve Fitting Toolbox.",
+    "peak_fitting_model": "lorentzian",
+    "_peak_fitting_model_note": "Values: 'lorentzian' | 'voigt'. voigt adds Gaussian fraction eta. Data-dependent."
+  },
+  "visualization": {
+    "ppm_range": [],
+    "normalize": true
+  },
+  "output": {
+    "root_dir": "result/intermediate",
+    "save_mat": true,
+    "save_png": true,
+    "export_csv": false
+  },
+  "run": {
+    "root_dir": "result/runs",
+    "publish_latest": true
+  }
+}

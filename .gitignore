@@ -1,0 +1,70 @@
+# .gitignore for public repository (AnyNMR)
+#
+# This template is used by scripts/sync_to_public.ps1 when initializing
+# the public repository. Copy this file to the public repo root as .gitignore.
+#
+# Key difference from the development .gitignore:
+#   - AI development context files (CLAUDE.md, Introduction_for_LLM.txt) excluded
+#   - Development-only tools (tools/_*.py) not copied at all by sync script
+#   - Development logs (docs/dev_history*.md) not copied at all by sync script
+
+# ── Runtime artifacts ──────────────────────────────────────────────────
+result/**
+!result/**/.gitkeep
+
+# ── Data artifacts ─────────────────────────────────────────────────────
+*.csv
+*.xlsx
+# Exception: dataset registry is a managed file (not a generated artifact)
+!data/list/dataset_registry.csv
+
+# ── External NMR data (not distributed; users provide their own) ───────
+data/external/**
+!data/external/.gitkeep
+!data/external/README.md
+
+# ── Synthetic test data (generated, not distributed) ───────────────────
+data/synthetic/**
+!data/synthetic/**/.gitkeep
+
+# ── User-local config (generated from settings.example.json) ──────────
+config/settings.json
+
+# ── MATLAB model/binary outputs ────────────────────────────────────────
+*.mat
+
+# ── Python ─────────────────────────────────────────────────────────────
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# ── Editor / OS ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── MATLAB temporary files ─────────────────────────────────────────────
+*.asv
+*.m~
+
+# ── Local secrets ──────────────────────────────────────────────────────
+apiKey.txt
+*.key
+*.secret
+
+# ── Temp work ──────────────────────────────────────────────────────────
+tmp/
+batch_tmp.txt
+test_result.txt
+test_result_tmp.txt
+
+# ── AI development context (not part of the public release) ───────────
+CLAUDE.md
+Introduction_for_LLM.txt
+
+# ── Logs ───────────────────────────────────────────────────────────────
+logs/
+
+# ── VS Code config (track mcp.json but nothing else sensitive) ─────────
+!.vscode/
+!.vscode/mcp.json

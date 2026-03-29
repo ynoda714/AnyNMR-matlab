@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "matlab-mcp-A": {
+      "command": "C:\\tools\\matlab-mcp\\matlab-mcp-core-server-win64.exe",
+      "args": [
+        "--initial-working-folder", "D:\\workspace\\20260207_ML_MCP\\20260316_ML_MCP_NMR",
+        "--log-folder", "D:\\workspace\\20260207_ML_MCP\\20260316_ML_MCP_NMR\\logs\\matlab-mcp",
+        "--matlab-display-mode", "nodesktop",
+        "--log-level", "info",
+        "--disable-telemetry"
+      ]
+    }
+  }
+}
