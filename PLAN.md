@@ -37,7 +37,7 @@ JEOL / Bruker / Varian のNMR生データを共通フォーマットで読み込
 | **M3.9** | **First-User Experience (uifigure 移行・診断ガイダンス)** | **✅** | **v0.6** |
 | **M3.10** | **Visualization & UX Enhancement** | **✅** | **v0.6** |
 | **M3.11 PUB-9** | **`.m` 内日本語コメント英語化 (M3.11 先行タスク)** | **✅** | **v0.6** |
-| **M3.11** | **Public Release Preparation (PUB-9 除く残タスク)** | **⬜** | **v0.6** |
+| **M3.11** | **Public Release Preparation (PUB-9 除く残タスク)** | **✅** | **v0.6** |
 | M4.7 E-4 | 2D F1 自動位相補正 (`autoPhaseF1`) | ⬜ | v0.7 |
 | M3.12 | Open Format Hub (JCAMP-DX / nmrML) | ⬜ | v0.7+ |
 | M6 | App Designer GUI | ⬜ | — |
@@ -50,6 +50,7 @@ JEOL / Bruker / Varian のNMR生データを共通フォーマットで読み込
 **PUB-9 完了 (2026-03-29)**: `src/**/*.m` 非 ASCII ゼロ達成。Unit テスト 823 PASS / 0 FAIL（`TestReproduction` 15件除く、全体 838）。
 **ADR-023 追加 (2026-03-29)**: 意味層予約フィールド (`correlations`, `info.sample_id`, `assignments`) 文書化。ADR 23 件。
 **M3.11 PUB-2〜7 完了 (2026-03-29)**: `LICENSE` / `THIRD_PARTY_NOTICES.md` / `CONTRIBUTING.md` 作成。`docs/templates/gitignore_public.txt` 作成。README から公開除外ファイルリンク削除。**PUB-6 除外リスト確定**: `CLAUDE.md` / `Introduction_for_LLM.txt` / `docs/dev_history*.md` を公開除外決定。
+**M3.11 PUB-1・PUB-8 完了 / プロジェクト改名 (2026-03-29)**: リポジトリ改名 (`NMR-MATLAB-Universal-Analyzer` → **AnyNMR**)・GitHub ユーザー名変更 (`PiyoPapa` → `ynoda714`)。Dev repo: `ynoda714/AnyNMR_dev` (ローカル: `20260329_AnyNMR_dev`)、Public repo: `ynoda714/AnyNMR` (ローカル: `20260329_AnyNMR`)。`scripts/sync_to_public.ps1` 作成・動作確認済み。v0.6.0 公開 push 完了。**M3.11 全タスク完了 → v0.6.0 リリース準備完了**。
 
 ---
 
@@ -122,7 +123,7 @@ JEOL / Bruker / Varian のNMR生データを共通フォーマットで読み込
 
 ---
 
-## M3.11: Public Release Preparation — ⬜ 次のマイルストーン (v0.6)
+## M3.11: Public Release Preparation — ✅ 完了 (2026-03-29)
 
 > **背景**: GitHub 公開に向けた整備。開発用リポジトリと公開用リポジトリを分離し、細かいコミット履歴を混入させない運用とする。
 > コンプライアンス・ライセンス・帰属表示を整え、公開後のコミュニティ対応体制を最小限で確立する。
@@ -137,14 +138,14 @@ JEOL / Bruker / Varian のNMR生データを共通フォーマットで読み込
 
 | # | タスク | 内容 | 優先 |
 |---|---|---|---|
-| PUB-1 | 公開同期スクリプト作成 | `scripts/sync_to_public.ps1` (開発 repo 専用・非公開)。robocopy で `.git`/`data/external`/`result`/`venv`/`logs`/`config/settings.json`/`tools/_*`/一時ファイル を除外して公開ローカルへ上書きコピー。実行後に差分確認プロンプトを表示。公開 repo 先 `docs/templates/gitignore_public.txt` を `.gitignore` として配置 | Must |
+| PUB-1 | 公開同期スクリプト作成 | `scripts/sync_to_public.ps1` (開発 repo 専用・非公開)。robocopy で `.git`/`data/external`/`result`/`venv`/`logs`/`config/settings.json`/`tools/_*`/一時ファイル を除外して公開ローカルへ上書きコピー。実行後に差分確認プロンプトを表示。公開 repo 先 `docs/templates/gitignore_public.txt` を `.gitignore` として配置 | Must | **✅ 完了** |
 | PUB-2 | LICENSE ファイル作成 | MIT License テキストをリポジトリルートに配置 | Must | **✅ 完了** |
 | PUB-3 | THIRD_PARTY_NOTICES.md 作成 | アルゴリズム帰属表示を集約。学術論文参照（実装を移植したコードはないが、アルゴリズムの出典を明記）。対象: Chen 2002 (autoPhase), Eilers & Boelens 2005 (ALS), Ryan 1988 (SNIP), Dieterle 2006 (PQN), Thompson 1987 (pseudo-Voigt), IUPAC 2001 (核種定数), ASTM E386-90 (SNR) | Must | **✅ 完了** |
 | PUB-4 | README.md 公開向けセクション追加 | Disclaimer / Data Policy / Contributing / License セクション。開発用 README にも先行記載。Documents テーブルから公開対象外 (`CLAUDE.md`, `docs/dev_history*.md`) を削除済み | Must | **✅ 完了** |
 | PUB-5 | .gitignore 公開版調整 | 公開 repo 用 `.gitignore` テンプレート作成。`tools/_*` 除外、`CLAUDE.md`/`Introduction_for_LLM.txt` の扱い決定 (除外) | Must | **✅ 完了** |
 | PUB-6 | 公開除外ファイル一覧確定 | `data/external/`, `result/` 内実体, `logs/`, `venv/`, `config/settings.json`, `tools/_*.py`, `batch_tmp.txt`, `test_result*.txt`, `Introduction_for_LLM.txt`, `docs/dev_history*.md`(除外決定), `CLAUDE.md`(除外決定) の除外リスト最終確認 | Must | **✅ 完了** |
 | PUB-7 | CONTRIBUTING.md 作成 | Issue テンプレート（バグ報告・機能リクエスト）、新ベンダー/実験タイプ対応リクエスト歓迎の旨を記載。最小限でよい | Should | **✅ 完了** |
-| PUB-8 | 初回公開ドライラン | 同期スクリプト実行 → 公開 repo ローカルで全 Unit テスト PASS 確認 → `git diff` で意図しないファイル混入なしを確認 | Must |
+| PUB-8 | 初回公開ドライラン | 同期スクリプト実行 → 公開 repo ローカルで全 Unit テスト PASS 確認 → `git diff` で意図しないファイル混入なしを確認 | Must | **✅ 完了** |
 | PUB-9 | `.m` 内日本語残存チェック | `src/` 配下の `.m` ファイルに対して非 ASCII 文字を grep で洗い出し、全て英語化。コマンドウィンドウ出力（`nmr.util.log.*` / `fprintf` / `error` / `warning` / `disp`）および インラインコメント対象。新規コードは英語のみとし、本タスクで既存コードを一括確定 | Must | **✅ 完了** |
 
 ### PUB-6 除外リスト (確定済み 2026-03-29)
