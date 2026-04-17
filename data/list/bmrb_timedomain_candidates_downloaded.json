@@ -1,0 +1,117 @@
+{
+  "download_date": "2026-04-02T17:07:07.695250",
+  "downloaded": [
+    {
+      "bmr_id": "bmr50405",
+      "filename": "500_NSQC.tar",
+      "out_dir": "data/external\\bmrb_td_bmr50405\\500_NSQC",
+      "exp_type": "15N-HSQC",
+      "nucleus_hint": "15N",
+      "size_mb": 2.1,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr50568",
+      "filename": "600CP-uncleaved_Nhsqc.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr50568\\600CP-uncleaved_Nhsqc",
+      "exp_type": "15N-HSQC",
+      "nucleus_hint": "15N",
+      "size_mb": 7.8,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr50569",
+      "filename": "600CP-cleaved_Nhsqc.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr50569\\600CP-cleaved_Nhsqc",
+      "exp_type": "15N-HSQC",
+      "nucleus_hint": "15N",
+      "size_mb": 6.5,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr51259",
+      "filename": "HNCA.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr51259\\HNCA",
+      "status": "archive_only",
+      "size_mb": 61.1
+    },
+    {
+      "bmr_id": "bmr51259",
+      "filename": "HNCACO.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr51259\\HNCACO",
+      "status": "archive_only",
+      "size_mb": 31.6
+    },
+    {
+      "bmr_id": "bmr51259",
+      "filename": "HNCO.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr51259\\HNCO",
+      "status": "archive_only",
+      "size_mb": 590.7
+    },
+    {
+      "bmr_id": "bmr51259",
+      "filename": "HNCOCACB.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr51259\\HNCOCACB",
+      "status": "archive_only",
+      "size_mb": 41.5
+    },
+    {
+      "bmr_id": "bmr51259",
+      "filename": "HNcaCB.tar.gz",
+      "out_dir": "data/external\\bmrb_td_bmr51259\\HNcaCB",
+      "exp_type": "HNCACB",
+      "nucleus_hint": "15N",
+      "size_mb": 14.6,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr51351",
+      "filename": "tsr3nc2_nhsqc_900_3.tgz",
+      "out_dir": "data/external\\bmrb_td_bmr51351\\tsr3nc2_nhsqc_900_3",
+      "exp_type": "15N-HSQC",
+      "nucleus_hint": "15N",
+      "size_mb": 2.9,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr51351",
+      "filename": "tsr3nc_cbcaconh_600_129_131.tgz",
+      "out_dir": "data/external\\bmrb_td_bmr51351\\tsr3nc_cbcaconh_600_129_131",
+      "status": "archive_only",
+      "size_mb": 90.1
+    },
+    {
+      "bmr_id": "bmr51351",
+      "filename": "tsr3nc_hncacb_600_54_55.tgz",
+      "out_dir": "data/external\\bmrb_td_bmr51351\\tsr3nc_hncacb_600_54_55",
+      "status": "archive_only",
+      "size_mb": 83.2
+    },
+    {
+      "bmr_id": "bmr51351",
+      "filename": "tsr3nc_hnco_nus_600_128.tgz",
+      "out_dir": "data/external\\bmrb_td_bmr51351\\tsr3nc_hnco_nus_600_128",
+      "exp_type": "HNCO",
+      "nucleus_hint": "15N",
+      "size_mb": 4.2,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr51351",
+      "filename": "tsr3nc_nhsqc_800_174.tgz",
+      "out_dir": "data/external\\bmrb_td_bmr51351\\tsr3nc_nhsqc_800_174",
+      "exp_type": "15N-HSQC",
+      "nucleus_hint": "15N",
+      "size_mb": 1.1,
+      "status": "ok"
+    },
+    {
+      "bmr_id": "bmr51351",
+      "filename": "tsr3nc_noesy15n_800_192.tgz",
+      "out_dir": "data/external\\bmrb_td_bmr51351\\tsr3nc_noesy15n_800_192",
+      "status": "archive_only",
+      "size_mb": 113.2
+    }
+  ]
+}
