@@ -24,6 +24,19 @@
 
 ---
 
+## Is there demand? / Can I ask for advice?
+
+Yes — this project targets a practical gap that still exists in many labs:
+cross-vendor legacy NMR data reuse and reproducible processing in one workflow.
+
+- **Likely interested users**: shared instrument facilities, legacy Varian/JEOL users,
+  metabolomics/qNMR users, and labs operating mixed-vendor environments.
+- **How to ask**: open an Issue for bug reports, feature requests, or analysis-method proposals
+  (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Expectation**: support is best-effort because this is a personal side project.
+
+---
+
 ## Processing Pipeline
 
 ![Processing Pipeline](docs/assets/pipeline.png)
