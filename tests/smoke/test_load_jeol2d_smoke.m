@@ -1,14 +1,14 @@
 function test_load_jeol2d_smoke()
 % test_load_jeol2d_smoke - Smoke test for JEOL 2D JDF parser with real data
 %
-% Part 1: Homonuclear (COSY) — basic 2D parse validation.
+% Part 1: Homonuclear (COSY) 遯ｶ繝ｻbasic 2D parse validation.
 %   Validates FID shape, float32 read correctness, fnmode=QF,
 %   params.*_f1 fields, and validateNmrData passage.
 %
-% Part 2: Heteronuclear (HSQC/HMBC) — P01 real-data verification.
+% Part 2: Heteronuclear (HSQC/HMBC) 遯ｶ繝ｻP01 real-data verification.
 %   Confirms that when Y_OFFSET IS present (normal JEOL instrument data),
 %   bf_f1 is correctly set from Y_OFFSET and nucleus_f1 differs from nucleus.
-%   (P01 error path fires when Y_OFFSET is MISSING for hetero — see unit tests.)
+%   (P01 error path fires when Y_OFFSET is MISSING for hetero 遯ｶ繝ｻsee unit tests.)
 %
 % Real data required (in repo inventory):
 %   data/external/Rutin_NMRdata_400MHz_DMSOd6_Jeol/**/*COSY*.jdf
@@ -25,7 +25,7 @@ function test_load_jeol2d_smoke()
     extDir = fullfile(projectRoot, 'data', 'external');
 
     % ======================================================================
-    % PART 1: Homonuclear (COSY/NOESY) — baseline 2D parse check
+    % PART 1: Homonuclear (COSY/NOESY) 遯ｶ繝ｻbaseline 2D parse check
     % ======================================================================
     fprintf('\n--- Part 1: Homonuclear 2D (COSY) ---\n');
 
@@ -107,13 +107,13 @@ function test_load_jeol2d_smoke()
     fprintf('PART 1: PASS\n');
 
     % ======================================================================
-    % PART 2: Heteronuclear (HSQC/HMBC) — P01 real-data verification
+    % PART 2: Heteronuclear (HSQC/HMBC) 遯ｶ繝ｻP01 real-data verification
     % ======================================================================
     % P01 fix: when Y_OFFSET is present for heteronuclear data, bf_f1 must be
     % read correctly from Y_OFFSET and must differ from bf (F2 carrier).
     %
     % Most JEOL HSQC/HMBC files in inventory are NUS data and fail the
-    % nmr:validate:fidInfNaN check (unsampled NUS points stored as NaN/Inf).
+    % nmr:io:validateNmrData:fidInfNaN check (unsampled NUS points stored as NaN/Inf).
     % That error fires AFTER Y_OFFSET was successfully parsed, so catching
     % `fidInfNaN` (not `missingF1BF`) confirms P01's Y_OFFSET read is working.
     fprintf('\n--- Part 2: Heteronuclear 2D (P01 verification) ---\n');
@@ -144,14 +144,14 @@ function test_load_jeol2d_smoke()
                         % File-level issues unrelated to P01
                         fprintf('  SKIP (%s)\n', hErr.identifier);
                         continue;
-                    case 'nmr:validate:fidInfNaN'
-                        % FID has NaN/Inf (NUS data — expected).
+                    case 'nmr:io:validateNmrData:fidInfNaN'
+                        % FID has NaN/Inf (NUS data 遯ｶ繝ｻexpected).
                         % This error fires AFTER successful Y_OFFSET parsing,
                         % confirming P01's Y_OFFSET reading is working.
-                        fprintf('  INFO: fidInfNaN (NUS data) — P01 Y_OFFSET parsing reached OK\n');
+                        fprintf('  INFO: fidInfNaN (NUS data) 遯ｶ繝ｻP01 Y_OFFSET parsing reached OK\n');
                         if strcmp(p2Status, 'skip')
                             p2Status = 'pass_p01ok';
-                            p2Msg    = sprintf('fidInfNaN for NUS %s — P01 Y_OFFSET parsing confirmed', ...
+                            p2Msg    = sprintf('fidInfNaN for NUS %s 遯ｶ繝ｻP01 Y_OFFSET parsing confirmed', ...
                                 heteroFiles(ih).name);
                         end
                         continue;
@@ -169,7 +169,7 @@ function test_load_jeol2d_smoke()
                 end
             end
 
-            % File loaded fully — check heteronuclear params (strongest P01 check)
+            % File loaded fully 遯ｶ繝ｻcheck heteronuclear params (strongest P01 check)
             if hData.raw.dim ~= 2, fprintf('  SKIP (dim=%d)\n', hData.raw.dim); continue; end
             if ~isfield(hData.params, 'nucleus_f1'), fprintf('  SKIP (nucleus_f1 missing)\n'); continue; end
             if strcmp(hData.params.nucleus, hData.params.nucleus_f1)
@@ -180,7 +180,7 @@ function test_load_jeol2d_smoke()
             assert(abs(hData.params.bf_f1 - hData.params.bf) > 10, ...
                 'P01: bf_f1=%.4f and bf=%.4f should differ for heteronuclear data', ...
                 hData.params.bf_f1, hData.params.bf);
-            fprintf('  P01: F2=%s @ %.4f MHz, F1=%s @ %.4f MHz (diff=%.1f MHz) — OK\n', ...
+            fprintf('  P01: F2=%s @ %.4f MHz, F1=%s @ %.4f MHz (diff=%.1f MHz) 遯ｶ繝ｻOK\n', ...
                 hData.params.nucleus, hData.params.bf, ...
                 hData.params.nucleus_f1, hData.params.bf_f1, ...
                 abs(hData.params.bf_f1 - hData.params.bf));
@@ -191,9 +191,9 @@ function test_load_jeol2d_smoke()
 
         switch p2Status
             case 'pass_full'
-                fprintf('PART 2 (P01 hetero check): PASS (full load — %s)\n', p2Msg);
+                fprintf('PART 2 (P01 hetero check): PASS (full load 遯ｶ繝ｻ%s)\n', p2Msg);
             case 'pass_p01ok'
-                fprintf('PART 2 (P01 hetero check): PASS (Y_OFFSET parsing confirmed — %s)\n', p2Msg);
+                fprintf('PART 2 (P01 hetero check): PASS (Y_OFFSET parsing confirmed 遯ｶ繝ｻ%s)\n', p2Msg);
             case 'skip'
                 fprintf('PART 2 (P01 hetero check): SKIP (no suitable file found)\n');
         end

@@ -3,9 +3,9 @@
 > 🇬🇧 [English](../test_catalog.md)
 
 > **50 テストクラス** (`tests/unit/` 配下)。  
-> 合計: **1,420 PASS / 0 FAIL** (`TestReproduction` 除く)。  
+> 合計: **1,470 PASS / 0 FAIL** (`TestReproduction` 除く)。  
 > `TestReproduction`: **15 件** (実データを使用したフルパイプライン統合テスト)。  
-> 全体: **1,435 件**。
+> 全体: **1,485 件**。
 >
 > 実行コマンド → [CLAUDE.md](../../CLAUDE.md) / [quickstart.md](../quickstart.md)
 

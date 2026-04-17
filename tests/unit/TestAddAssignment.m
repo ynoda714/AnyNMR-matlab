@@ -21,7 +21,7 @@ classdef TestAddAssignment < matlab.unittest.TestCase
         end
     end
 
-    %% ── helpers ─────────────────────────────────────────────────────────────
+    %% 隨渉隨渉 helpers 隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉
 
     methods (Access = private)
         function d = baseNmrData(~)
@@ -43,7 +43,7 @@ classdef TestAddAssignment < matlab.unittest.TestCase
         end
     end
 
-    %% ── Required fields ─────────────────────────────────────────────────────
+    %% 隨渉隨渉 Required fields 隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉
 
     methods (Test)
         function testAllRequiredFieldsCreated(testCase)
@@ -101,7 +101,7 @@ classdef TestAddAssignment < matlab.unittest.TestCase
             testCase.verifyEqual(d.assignments.notes, 'aromatic CH');
         end
 
-        %% ── struct array building ────────────────────────────────────────────
+        %% 隨渉隨渉 struct array building 隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉
 
         function testFirstCallCreatesAssignments(testCase)
         % When no assignments field exists, the first call creates it.
@@ -135,7 +135,7 @@ classdef TestAddAssignment < matlab.unittest.TestCase
             testCase.verifyEqual(d.assignments(3).atom_label, 'Hc');
         end
 
-        %% ── Error handling ───────────────────────────────────────────────────
+        %% 隨渉隨渉 Error handling 隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉
 
         function testErrorEmptyPeakId(testCase)
         % Empty peak_id must throw nmr:processing:addAssignment:invalidPeakId.
@@ -169,7 +169,7 @@ classdef TestAddAssignment < matlab.unittest.TestCase
                 'nmr:processing:addAssignment:invalidAtomLabel');
         end
 
-        %% ── Integration with validateNmrData ─────────────────────────────────
+        %% 隨渉隨渉 Integration with validateNmrData 隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉隨渉
 
         function testValidateNmrDataPassesWithValidAssignment(testCase)
         % validateNmrData must not error when assignments has valid ADR-027 structure.
@@ -186,7 +186,7 @@ classdef TestAddAssignment < matlab.unittest.TestCase
             d.assignments = rmfield(d.assignments, 'source');
             testCase.verifyError( ...
                 @() nmr.io.validateNmrData(d), ...
-                'nmr:validate:assignmentsMissingField');
+                'nmr:io:validateNmrData:assignmentsMissingField');
         end
 
     end

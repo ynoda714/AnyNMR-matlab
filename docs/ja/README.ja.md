@@ -4,10 +4,10 @@
 
 **Open any NMR data.**
 
-[![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=ynoda714/AnyNMR&file=main_nmr.m)
+[![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=ynoda714/AnyNMR-matlab&file=main_nmr.m)
 
 > **3 ベンダー** (Bruker / Varian / JEOL) × **1D + 2D** × **10 核種** 対応。
-> 354+ 実データ検証済み、silent failure = 0。**1,407 テスト PASS**。
+> 365+ 実データ検証済み、silent failure = 0。**1,485 テスト PASS**。
 > MATLAB Desktop / Online で即実行（環境構築不要）。
 
 ---
@@ -37,7 +37,7 @@
 ```
 
 すべての関数は `nmrData` を受け取り `nmrData` を返す。パイプライン合成可能。
-詳細は [algorithm_guide.md](docs/algorithm_guide.md) を参照。
+詳細は [algorithm_guide.md](../algorithm_guide.md) を参照。
 
 ---
 
@@ -63,8 +63,8 @@ nmrData = nmr.processing.pickPeaks(nmrData);
 nmr.visualization.plotSpectrum1D(nmrData);
 ```
 
-初回の方は [scripts/quick_look.m](scripts/quick_look.m) でワンクリック体験できます。
-詳細は [docs/quickstart.md](docs/quickstart.md) を参照。
+初回の方は [scripts/quick_look.m](../../scripts/quick_look.m) でワンクリック体験できます。
+詳細は [quickstart.md](../quickstart.md) を参照。
 
 > **Note**: 上記 Quick Start は標準 1H (zg/zg30) 向けです。
 > 水抑制実験・定量 NMR 等では追加設定が必要です。→ **Automation Levels** を参照。
@@ -82,7 +82,7 @@ NMR 測定条件・試料は多様であり、すべてのデータがデフォ�
 | 🟡 **Preset** | 実験タイプに合わせた設定が必要。`applyPreset` 1 行で適用 (v0.14 以降) | 水抑制 (presat / metnoesy / zgpr 系) |
 | 🔵 **Manual** | 積分領域・参照化合物など、データ固有パラメータの指定が必要 | qNMR 定量、化合物帰属 |
 
-実験タイプ別のプリセット一覧 → [`docs/preset_catalog.md`](docs/preset_catalog.md)
+実験タイプ別のプリセット一覧 → [`preset_catalog.md`](../preset_catalog.md)
 
 ### 🟡 Preset の例 — 水抑制実験
 
@@ -93,7 +93,7 @@ nmrData = nmr.processing.applyPreset(nmrData, 'water_suppressed_1H');
 nmr.visualization.plotSpectrum1D(nmrData, 'YLimFraction', 0.1);
 ```
 
-実験タイプ別の詳細コード例 → [`docs/scenario_validation.md`](docs/scenario_validation.md)
+実験タイプ別の詳細コード例 → [`scenario_validation.md`](../scenario_validation.md)
 
 ---
 
@@ -118,7 +118,7 @@ NMRデータは本来、長期的に再利用可能な研究資産である。
 
 ## Capability Matrix
 
-> 詳細の互換マトリクス（ベンダー × 核種 × 実験タイプ × 機能）→ [`docs/compatibility_matrix.md`](docs/compatibility_matrix.md)
+> 詳細の互換マトリクス（ベンダー × 核種 × 実験タイプ × 機能）→ [`compatibility_matrix.md`](../compatibility_matrix.md)
 
 ### 対応フォーマット
 
@@ -230,7 +230,7 @@ JSON · PNG (300–600 DPI) · PDF (ベクター) · CSV · MAT — すべて �
 | **Deep Learning** | ❄️ 凍結 | 訓練データ収集が障壁。実現手段なし |
 
 > ❄️ = 実装を進められる状態にない。⬜ = 実装中または計画あり。
-> 「凍結」タスクへの貢献は [CONTRIBUTING.md](CONTRIBUTING.md) を先にず移読みください。
+> 「凍結」タスクへの貢献は [CONTRIBUTING.md](../../CONTRIBUTING.md) を先にお読みください。
 
 ---
 
@@ -290,10 +290,10 @@ ProjectRoot/
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE](../../LICENSE) for details.
 
 This project implements algorithms described in published academic papers.
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for algorithm attributions.
+See [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) for algorithm attributions.
 
 ---
 
@@ -319,7 +319,7 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for algorithm attributions.
 
 ## Contributing
 
-Issue での報告・リクエストを歓迎します。詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を専参照ください。
+Issue での報告・リクエストを歓迎します。詳細は [CONTRIBUTING.md](../../CONTRIBUTING.md) をご参照ください。
 
 - **バグ報告**: 再現手順とMATLABバージョンを記載してください
 - **新ベンダー/実験タイプ対応**: 対象データの形式と公開データベースでの入手先（あれば）を記載してください

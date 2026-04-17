@@ -1,6 +1,6 @@
 ﻿# Algorithm Guide — AnyNMR
 
-> Algorithm rationale, mathematical definitions, and test validation strategies for **51 functions**.
+> Algorithm rationale, mathematical definitions, and test validation strategies for **62 functions**.
 > Function signatures and option lists → [function_reference.md](function_reference.md)
 
 **Purpose of this document**: Describes *why* the source code behaves the way it does.
@@ -302,6 +302,24 @@ For *how to use* the functions, see `function_reference.md`.
 ---
 
 ## 3. nmr.processing — Spectral Processing
+
+### 3.0 applyPreset
+
+**Purpose**: One-line orchestration function that applies an experiment-type-specific processing pipeline. Holds no algorithm of its own; instead delegates to individual processing functions with experiment-specific parameters.
+
+**Pipeline composition**:
+- 1D: `applyWindow('em')` → `zeroFill` → `doFFT` → `autoPhase` → `correctBaseline` → `pickPeaks`
+- 2D: `applyWindow('em')` → `zeroFill` → `doFFT2D` (phase/baseline/peak detection skipped)
+
+**7 presets**: `standard_1H`, `water_suppressed_1H`, `standard_13C`, `high_res_1H`, `standard_19F`, `2D_homonuclear`, `2D_heteronuclear`. Parameter details → [preset_catalog.md](../preset_catalog.md)
+
+**Auto-skip**: If `proc.isFT=true`, pre-FFT steps (applyWindow/zeroFill/doFFT) are auto-skipped. If `proc.isPhased=true`, autoPhase is auto-skipped. `SkipPreFFT`/`SkipPhase` options allow manual control.
+
+**Test validation (TestApplyPreset)**:
+- All 7 presets run successfully (`proc.isFT=true`, `proc.isPhased=true` confirmed)
+- `SkipPreFFT=true` / `SkipPhase=true` option behavior
+- Unknown preset name → `nmr:processing:applyPreset:unknownPreset` error
+- Auto-skip with already-FFTed data
 
 ### 3.1 applyWindow
 
@@ -753,7 +771,7 @@ $$\sigma_{\text{MAD}} = \frac{\text{median}(|x - \text{median}(x)|)}{0.6745}, \q
 - Accuracy: T2* within ±20% (clean synthetic), ±50% (multi-peak dominant-peak), ±100% (long T2* truncated by acquisition time)
 - Threshold rationale: systematic error from finite fitting interval + noise contribution
 
-### 3.14 integrate
+### 3.15 integrate
 
 **Purpose**: Numerical integration over specified ppm ranges (precursor to qNMR quantitation).
 
@@ -776,7 +794,7 @@ $$\sigma_{\text{MAD}} = \frac{\text{median}(|x - \text{median}(x)|)}{0.6745}, \q
 - nH normalization test: 3H region integral is divided by nH=3
 - Empty region test: out-of-range specification produces no error
 
-### 3.15 quantify
+### 3.16 quantify
 
 **Purpose**: qNMR quantitation by the internal standard method.
 
@@ -802,7 +820,7 @@ $$U = k \cdot u_c, \quad k = 2 \text{ (95% CI)}$$
 - Uncertainty test: validates GUM propagation formula output
 - Precondition test: error if `integrate` hasn't been called
 
-### 3.16 validateQuant
+### 3.17 validateQuant
 
 **Purpose**: Assess the validity of qNMR measurement conditions against quantitative criteria.
 
@@ -823,7 +841,7 @@ $$U = k \cdot u_c, \quad k = 2 \text{ (95% CI)}$$
 - Boundary value tests for each threshold: safe/warning/critical transitions
 - Unknown parameter test: 'unchecked' verdict when d1 or T1 is NaN
 
-### 3.17 setReference
+### 3.18 setReference
 
 **Purpose**: Set the chemical shift reference for the ppm axis (non-destructive axis management).
 
@@ -836,7 +854,7 @@ When `peakPpm` is specified, the current ppm value `peakPpm` is moved to target 
 - Known peak movement test: TMS peak set to 0.0 ppm → position within AbsTol
 - Non-destructive test: `raw.fid`, `spec.data` unchanged
 
-### 3.18 calibrateReference
+### 3.19 calibrateReference
 
 **Purpose**: Auto-detect the solvent residual peak and perform ppm calibration.
 
@@ -852,7 +870,7 @@ When `peakPpm` is specified, the current ppm value `peakPpm` is moved to target 
 - Synthetic data: spectrum with known offset → peak position matches target ppm after calibration
 - Unknown solvent test: handling when solvent is not in table
 
-### 3.19 interactivePhase
+### 3.20 interactivePhase
 
 **Purpose**: Interactive phase correction UI based on uifigure.
 
@@ -860,7 +878,7 @@ When `peakPpm` is specified, the current ppm value `peakPpm` is moved to target 
 
 **Test validation**: UI automation is difficult; structure tests only (validity of output nmrData).
 
-### 3.20 optimizeMatchedLbScale
+### 3.21 optimizeMatchedLbScale
 
 **Purpose**: Automatically optimize the `lbScale` parameter of the matched filter using an objective function score.
 
@@ -872,7 +890,7 @@ When `peakPpm` is specified, the current ppm value `peakPpm` is moved to target 
 - Synthetic data: FID with known T2* → optimal lbScale ≈ 1.0
 - Output structure test: result fields present
 
-### 3.21 detectCorrelations
+### 3.22 detectCorrelations
 
 **Purpose**: Auto-detect cross-peaks in a 2D NMR spectrum and store them in the `correlations` struct.
 
@@ -899,7 +917,7 @@ localMax2D(spec, halfWin):
 - `intensity ∈ [0, 1]` range test
 - History append test on all-zero spectrum (bug regression)
 
-### 3.22 classifyDeptMultiplicity
+### 3.23 classifyDeptMultiplicity
 
 **Purpose**: Classify CH/CH₂/CH₃ from three DEPT-45/90/135 measurements.
 
@@ -933,7 +951,7 @@ $$I(\theta) \propto \sin\theta \cdot \cos^{n-1}\theta$$
 - MinHeight tests (2 cases): detection count varies with threshold
 - Precondition errors (6 cases): dimension mismatch, non-FT, empty spectrum, etc.
 
-### 3.23 editHsqcWithDept
+### 3.24 editHsqcWithDept
 
 **Purpose**: Attach `multiplicity` fields from DEPT classification results to HSQC `correlations` entries (ADR-023 rev.2 Plan B).
 
@@ -961,7 +979,7 @@ $$I(\theta) \propto \sin\theta \cdot \cos^{n-1}\theta$$
 - History recording: nMatched/nCorr validated
 - **Non-HSQC preservation (TEST-A1 fix)**: entries of `type != 'HSQC'` (e.g. COSY) have `multiplicity` left entirely unchanged (`testNonHsqcCorrelationsUntouched`)
 
-### 3.24 addAssignment
+### 3.25 addAssignment
 
 **Purpose**: Append ADR-027-compliant entries to `nmrData.assignments`.
 
@@ -1047,6 +1065,43 @@ $$I(\theta) \propto \sin\theta \cdot \cos^{n-1}\theta$$
 **Test validation (TestVisualization)**:
 - PNG output test: temp file written, size > 0
 - PDF output test: same
+
+### 4.7 plotDOSY
+
+**Purpose**: Render a 2D DOSY map from fitting results (ADR-030).
+
+**Algorithm**:
+For each ppm point $j$, draw a Gaussian stripe at position $D_j$:
+$$\text{img}[i, j] = I_{0,j} \cdot \text{signalMask}_j \cdot \exp\!\left(-\frac{(\log_{10} D_i - \log_{10} D_j)^2}{2\sigma^2}\right)$$
+where $i$ is the $\log_{10} D$ axis index and $\sigma$ = `SigmaLogD` (default `0.05` decades). The final image is rendered with `imagesc`, with the X axis (`ppm`) reversed (`XDir='reverse'`) per NMR convention.
+
+**Input**: `nmrData.dosy` (result of `fitDOSY` stored via `attachDosy`), `nmrData.spec.ppm`
+
+**Name-Value options**:
+| Option | Default | Description |
+|---|---|---|
+| `DRange` | auto | Y-axis $\log_{10} D$ range `[lo, hi]` (m²/s) |
+| `nLogD` | 256 | Number of $\log_{10} D$ axis divisions |
+| `SigmaLogD` | 0.05 | Gaussian width (decades) |
+| `Parent` | — | Existing Axes handle |
+| `Visible` | `'on'` | Figure visibility control |
+| `Title` | auto | Plot title |
+| `Colormap` | `'hot'` | Colormap name |
+
+**Returns**: `[fig, ax]`
+
+**Design rationale**: Pure visualization function. Reads `nmrData.dosy` set by `attachDosy`; makes no data modifications.
+
+**Test validation (TestPlotDOSY, 16 cases)**:
+- Return type: fig (Figure), ax (Axes, 2-output)
+- `XDir == 'reverse'` (NMR convention)
+- XLabel contains `'ppm'` (actual: `'\delta (ppm)'`); YLabel contains `'D'` (actual: `'D (m^2 s^{-1})'`)
+- XLim covers the full ppm range
+- Custom title reflected
+- `Parent` draws into existing Axes
+- `DRange` custom range applied
+- `nLogD` option: image height changes with different nLogD
+- Error handling (6 types): non-struct; missing `dosy` field; missing `nmrData.dosy.D` subfield; all D values NaN; missing `spec.ppm`; size mismatch
 
 ---
 
@@ -1322,45 +1377,6 @@ Fit via nonlinear least squares (Curve Fitting Toolbox `fit()`). b scaling ($b_s
 
 ---
 
-### 6.7 plotDOSY
-
-**Purpose**: Render a 2D DOSY map from fitting results (ADR-030).
-
-**Algorithm**:
-For each ppm point $j$, draw a Gaussian stripe at position $D_j$:
-$$\text{img}[i, j] = I_{0,j} \cdot \text{signalMask}_j \cdot \exp\!\left(-\frac{(\log_{10} D_i - \log_{10} D_j)^2}{2\sigma^2}\right)$$
-where $i$ is the $\log_{10} D$ axis index and $\sigma$ = `SigmaLogD` (default `0.05` decades). The final image is rendered with `imagesc`, with the X axis (`ppm`) reversed (`XDir='reverse'`) per NMR convention.
-
-**Input**: `nmrData.dosy` (result of `fitDOSY` stored via `attachDosy`), `nmrData.spec.ppm`
-
-**Name-Value options**:
-| Option | Default | Description |
-|---|---|---|
-| `DRange` | auto | Y-axis $\log_{10} D$ range `[lo, hi]` (m²/s) |
-| `nLogD` | 256 | Number of $\log_{10} D$ axis divisions |
-| `SigmaLogD` | 0.05 | Gaussian width (decades) |
-| `Parent` | — | Existing Axes handle |
-| `Visible` | `'on'` | Figure visibility control |
-| `Title` | auto | Plot title |
-| `Colormap` | `'hot'` | Colormap name |
-
-**Returns**: `[fig, ax]`
-
-**Design rationale**: Pure visualization function. Reads `nmrData.dosy` set by `attachDosy`; makes no data modifications.
-
-**Test validation (TestPlotDOSY, 16 cases)**:
-- Return type: fig (Figure), ax (Axes, 2-output)
-- `XDir == 'reverse'` (NMR convention)
-- XLabel contains `'ppm'` (actual: `'\delta (ppm)'`); YLabel contains `'D'` (actual: `'D (m^2 s^{-1})'`)
-- XLim covers the full ppm range
-- Custom title reflected
-- `Parent` draws into existing Axes
-- `DRange` custom range applied
-- `nLogD` option: image height changes with different nLogD
-- Error handling (6 types): non-struct; missing `dosy` field; missing `nmrData.dosy.D` subfield; all D values NaN; missing `spec.ppm`; size mismatch
-
----
-
 ## 7. nmr.util — Utilities
 
 ### 7.1 calcAxes
@@ -1396,7 +1412,45 @@ Called internally by `setReference` after a `ref_ppm` change. Idempotency guaran
 - Extension tests: `.jdx`, `.dx`, `.nmrML`
 - Unknown path test: returns empty string
 
-### 7.3 log
+### 7.3 isVerified2D
+
+**Purpose**: Utility for the App GUI to determine whether a 2D experiment type is "verified across all vendors". Used for M6 App Designer GUI gray-out control.
+
+**Signature**: `tf = nmr.util.isVerified2D(nmrData)`
+
+**Decision logic**:
+
+1. `nmrData.raw.dim ~= 2` → `false` (1D data always excluded)
+2. `nmrData.info.experiment` field undefined or empty → `false` (fail-safe principle)
+3. Normalize `info.experiment` via `lower()` + `strtrim()`, then match against verified table:
+
+| Pattern (normalized) | Experiments | Result |
+|---|---|---|
+| `cosy`, `cosyqf`, `gcosy`, `dqfcosy` | COSY family | `true` |
+| `hsqc`, `hsqcetgp`, `ghsqc`, `dept-hsqc` | HSQC family | `true` |
+| `hmbc`, `hmbcgplpndqf`, `ghmbc` | HMBC family | `true` |
+| `noesy`, `noesyphsw`, `roesy`, `roesyphpr`, etc. | Unverified/unknown | `false` |
+
+**"Verified across all vendors"**: `true` only when Bruker / Varian / JEOL are all ✅ in the `compatibility_matrix.md` 2D experiment row. `false` if any vendor shows ⬜ / ❄️. Table is synchronized on each compatibility matrix update.
+
+**Design rationale**: 
+- Placed in `src/+nmr/+util/` as an independently testable function, shared by both prototype `.m` and `.mlapp`
+- Extracting inline conditions into a function keeps App callbacks thin
+- Fail-safe principle (unknown → conservative `false`) prevents unverified features from being enabled on data with missing fields
+
+**Test validation (TestIsVerified2D)** (28 cases):
+- 1D data always returns `false`
+- Missing field → `false` (dim missing / info missing / experiment missing / empty string)
+- COSY family all patterns (`cosy`, `cosyqf`, `gcosy`, `dqfcosy`) → `true`
+- HSQC family all patterns (`hsqc`, `hsqcetgp`, `ghsqc`, `dept-hsqc`) → `true`
+- HMBC family all patterns (`hmbc`, `hmbcgplpndqf`, `ghmbc`) → `true`
+- Case normalization (`COSY` / `HSQCETGP` / `HMBC` → `true`)
+- Whitespace normalization (`'  cosy  '` → `true`)
+- Unverified types (`noesy`, `noesyphsw`, `roesy`, `roesyphpr`, `tocsy`, `dosy`, `unknown_exp`) → `false`
+- MATLAB `string` type input accepted
+- Non-struct input (defensive) → `false`
+
+### 7.4 log
 
 **Purpose**: Unified logging output for the entire pipeline (static class).
 
@@ -1416,7 +1470,7 @@ Called internally by `setReference` after a `ref_ppm` change. Idempotency guaran
 - debug suppression test: no output when `NMR_LOG_VERBOSE` is unset
 - progress test: percentage display accuracy
 
-### 7.4 printMeta
+### 7.5 printMeta
 
 **Purpose**: Print `nmrData` metadata summary to the console.
 
@@ -1426,7 +1480,7 @@ Called internally by `setReference` after a `ref_ppm` change. Idempotency guaran
 - Output test: completes without exception
 - Required info test: vendor, nucleus, bf present in output
 
-### 7.5 nucleusTable
+### 7.6 nucleusTable
 
 **Purpose**: Nucleus constants table (static class).
 

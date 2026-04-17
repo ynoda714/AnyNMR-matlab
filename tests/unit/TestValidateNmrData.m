@@ -43,13 +43,13 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
     %% --- Regression: 1H / 13C still work (nucleusTable path) ---
     methods (Test)
         function testValidate1HNoError(testCase)
-            % 1H @ 400 MHz, 4000 Hz sw → ppm range 10 ppm (normal)
+            % 1H @ 400 MHz, 4000 Hz sw 遶翫・ppm range 10 ppm (normal)
             d = testCase.makeNmrData('1H', 400.0, 4000.0);
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
 
         function testValidate13CNoError(testCase)
-            % 13C @ 100.62 MHz, 25000 Hz sw → ppm range ~250 ppm (normal)
+            % 13C @ 100.62 MHz, 25000 Hz sw 遶翫・ppm range ~250 ppm (normal)
             d = testCase.makeNmrData('13C', 100.62, 25000.0);
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
@@ -58,19 +58,19 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
     %% --- P09: non-standard nuclei ---
     methods (Test)
         function testValidate19FNoError(testCase)
-            % 19F @ 376.5 MHz (400 MHz instrument), sw 200 kHz (~531 ppm) — typical
+            % 19F @ 376.5 MHz (400 MHz instrument), sw 200 kHz (~531 ppm) 遯ｶ繝ｻtypical
             d = testCase.makeNmrData('19F', 376.5, 200000.0);
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
 
         function testValidate31PNoError(testCase)
-            % 31P @ 162.0 MHz (400 MHz instrument), sw 80 kHz (~494 ppm) — typical
+            % 31P @ 162.0 MHz (400 MHz instrument), sw 80 kHz (~494 ppm) 遯ｶ繝ｻtypical
             d = testCase.makeNmrData('31P', 162.0, 80000.0);
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
 
         function testValidate15NNoError(testCase)
-            % 15N @ 40.5 MHz (400 MHz instrument), sw 20 kHz (~494 ppm) — typical
+            % 15N @ 40.5 MHz (400 MHz instrument), sw 20 kHz (~494 ppm) 遯ｶ繝ｻtypical
             d = testCase.makeNmrData('15N', 40.5, 20000.0);
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
@@ -79,7 +79,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             % An unrecognized nucleus should silently skip the range check
             % (no error, no crash)
             d = testCase.makeNmrData('99Xx', 100.0, 50000.0);
-            % validateNmrData will still run; unknown nucleus → skip ppm/BF check
+            % validateNmrData will still run; unknown nucleus 遶翫・skip ppm/BF check
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
     end
@@ -110,7 +110,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             d.proc.isFT = true;
             d.params.npts = npts;
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:specDataMissing');
+                'nmr:io:validateNmrData:specDataMissing');
         end
 
         function testSpectrumInputModeMissingSpecPpm(testCase)
@@ -126,7 +126,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
                 d.spec = rmfield(d.spec, 'ppm');
             end
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:specPpmMissing');
+                'nmr:io:validateNmrData:specPpmMissing');
         end
 
         function testSpectrumInputModeNptsMismatch(testCase)
@@ -141,11 +141,11 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             d.spec.hz      = d.spec.ppm * 400.0;
             d.params.npts  = npts;
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:nptsSpectrum');
+                'nmr:io:validateNmrData:nptsSpectrum');
         end
 
         function testSpectrumInputModeNoSpecField(testCase)
-            % Spectrum input mode: spec field itself absent → specDataMissing
+            % Spectrum input mode: spec field itself absent 遶翫・specDataMissing
             npts = 64;
             d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
             d.raw.fid   = [];
@@ -158,7 +158,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
                 d = rmfield(d, 'spec');
             end
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:specDataMissing');
+                'nmr:io:validateNmrData:specDataMissing');
         end
     end
 
@@ -186,7 +186,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
             d.info.vendor = 'SomeUnknownVendor';
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:unknownVendor');
+                'nmr:io:validateNmrData:unknownVendor');
         end
 
         function testOrigVendorCharAccepted(testCase)
@@ -205,7 +205,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             d.info.vendor       = 'JCAMP-DX';
             d.info.orig_vendor  = 123;   % wrong type
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:origVendorType');
+                'nmr:io:validateNmrData:origVendorType');
         end
     end
 
@@ -231,7 +231,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             d.assignments(1).source     = 'manual';
             % 'notes' is intentionally omitted
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:assignmentsMissingField');
+                'nmr:io:validateNmrData:assignmentsMissingField');
         end
 
         function testAssignmentsWrongFieldTypeErrors(testCase)
@@ -243,7 +243,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             d.assignments(1).source     = 42;  % numeric instead of char (ADR-027 violation)
             d.assignments(1).notes      = '';
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:assignmentsFieldType');
+                'nmr:io:validateNmrData:assignmentsFieldType');
         end
 
         function testAssignmentsSecondEntryCorruptErrors(testCase)
@@ -261,7 +261,7 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             % Corrupt the second entry: wrong type for 'source'
             d.assignments(2).source = 0;
             testCase.verifyError(@() nmr.io.validateNmrData(d), ...
-                'nmr:validate:assignmentsFieldType');
+                'nmr:io:validateNmrData:assignmentsFieldType');
         end
     end
 end

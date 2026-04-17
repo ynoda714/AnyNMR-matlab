@@ -2,7 +2,7 @@
 
 > 🇯🇵 [日本語](ja/function_catalog.ja.md)
 
-> **60 functions** across 7 packages (v0.14.0).  
+> **62 functions** across 7 packages (v1.0.0).  
 > Full API signatures and options → [function_reference.md](function_reference.md)  
 > Algorithm rationale and test strategy → [algorithm_guide.md](algorithm_guide.md)
 >
