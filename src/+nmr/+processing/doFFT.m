@@ -21,6 +21,9 @@
 %   - iFFT: spec.data -> proc.fid  (raw.fid is never overwritten)
 %   - proc.isFT is updated accordingly
 %   - Processing history is appended to proc.history
+%
+% See also: nmr.processing.doFFT2D, nmr.processing.zeroFill,
+%           nmr.processing.applyWindow, nmr.processing.autoPhase
 
     p = inputParser;
     addParameter(p, 'inverse',        false, @islogical);
@@ -28,6 +31,17 @@
     parse(p, varargin{:});
     doInverse = p.Results.inverse;
     fpCorr    = p.Results.firstPointCorr;
+
+    % Vendor override: if the nmrData signals that firstPointCorr should be
+    % skipped (e.g. JEOL after correctGrpdly, where FID(1) is not at t=0),
+    % and the caller did not explicitly set firstPointCorr, disable it.
+    if fpCorr && ~doInverse && ...
+            ismember('firstPointCorr', p.UsingDefaults) && ...
+            isfield(nmrData, 'proc') && ...
+            isfield(nmrData.proc, 'first_point_corr_skip') && ...
+            nmrData.proc.first_point_corr_skip
+        fpCorr = false;
+    end
 
     if doInverse
         %% ---- iFFT: spec.data -> proc.fid ----

@@ -55,6 +55,8 @@ function jdfPath = generateSyntheticJeol2D(baseDir, varargin)
     addParameter(p, 'T2',          [0.1]);
     addParameter(p, 'T1',          [0.05]);
     addParameter(p, 'dtype',       'float32');  % BUG-02c: 'float32'|'float64'
+    addParameter(p, 'nativeSign',  false);     % true = conj(fidMatrix) to simulate
+                                              % JEOL-FID-01 inverted imag convention
     parse(p, varargin{:});
     opt = p.Results;
 
@@ -143,14 +145,25 @@ function jdfPath = generateSyntheticJeol2D(baseDir, varargin)
     % ===== 2D FID data =====
     % Layout: nF1 rows, each row = real[nF2] then imag[nF2]
     % Precision: float32 by default (JEOL Delta), float64 for newer JEOL (BUG-02c).
+    %
+    % JEOL-FID-01 nativeSign mode: real JEOL Delta instruments store the FID with
+    % inverted imaginary sign (imag = -sin instead of +sin).  This is equivalent to
+    % writing conj(fidMatrix).  When nativeSign=true the test file accurately
+    % reproduces the on-disk layout of an actual JEOL 2D JDF, so that loading the
+    % file with loadJeol (which applies conj() to correct JEOL-FID-01) and then
+    % running doFFT2D produces peaks at the expected POSITIVE Hz positions.
+    writeMatrix = fidMatrix;
+    if opt.nativeSign
+        writeMatrix = conj(fidMatrix);  % simulate JEOL inverted imag convention
+    end
     useFl64 = strcmpi(opt.dtype, 'float64');
     for k = 1:nF1
         if useFl64
-            fwrite(fout, double(real(fidMatrix(:, k))), 'float64');
-            fwrite(fout, double(imag(fidMatrix(:, k))), 'float64');
+            fwrite(fout, double(real(writeMatrix(:, k))), 'float64');
+            fwrite(fout, double(imag(writeMatrix(:, k))), 'float64');
         else
-            fwrite(fout, single(real(fidMatrix(:, k))), 'float32');
-            fwrite(fout, single(imag(fidMatrix(:, k))), 'float32');
+            fwrite(fout, single(real(writeMatrix(:, k))), 'float32');
+            fwrite(fout, single(imag(writeMatrix(:, k))), 'float32');
         end
     end
 end

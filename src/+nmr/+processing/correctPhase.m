@@ -22,6 +22,8 @@
 %   - Modifies spec.data in-place (raw.fid is preserved)
 %   - Accumulates into proc.ph0 and proc.ph1 (additive)
 %   - Sets proc.isPhased = true
+%
+% See also: nmr.processing.autoPhase, nmr.processing.correctPhaseF1
 
     if ~nmrData.proc.isFT
         error('nmr:processing:correctPhase:notFT', ...

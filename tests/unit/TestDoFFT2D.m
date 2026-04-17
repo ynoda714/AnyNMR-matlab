@@ -109,6 +109,110 @@ classdef TestDoFFT2D < matlab.unittest.TestCase
             testCase.verifyEqual(size(out.spec.data), [nF2, nF1]);
         end
 
+        function testTppiPeakPosition(testCase)
+            % TPPI (Time-Proportional Phase Incrementation):
+            %   Phase alternation (-1)^n = exp(i*pi*n*Dt) shifts the F1 spectrum
+            %   carrier by +SW_F1/2.  For a cosine-modulated real signal at f1Sig Hz,
+            %   the peak at +f1Sig Hz is shifted to f1Sig + SW_F1/2.  If this exceeds
+            %   +SW_F1/2, it wraps to (f1Sig + SW_F1/2 - SW_F1) = f1Sig - SW_F1/2.
+            %
+            %   For this test: f1Sig=50 Hz, SW=500 Hz → shifted to 50+250=300 Hz,
+            %   which wraps to 300-500 = -200 Hz.  Mirror peak at -50 Hz shifts to
+            %   -50+250 = 200 Hz (stays within range).
+            %   The maximum-power bin should be near ±200 Hz.
+            nF2 = 128; nF1 = 32;
+            swF2 = 1000; swF1 = 500; bf = 400.0;
+            f2Sig = 200;   % Hz in F2
+            f1Sig = 50;    % Hz in F1 (kept small so wrapped peak avoids bin ambiguity)
+
+            tF2 = linspace(0, nF2/swF2, nF2)';
+            t1  = (0:nF1-1) / swF1;
+            f2fid = exp(1i*2*pi*f2Sig*tF2) .* exp(-tF2*5);
+
+            % TPPI input: each F1 column is cos-modulated (real-valued modulation)
+            fid = f2fid .* cos(2*pi*f1Sig*t1);   % nF2 x nF1
+
+            d = makeMinimalNmrData2D(nF2, nF1, 'TPPI');
+            d.raw.fid = fid;
+            d.params.sw_hz    = swF2; d.params.bf    = bf; d.params.npts    = nF2;
+            d.params.sw_hz_f1 = swF1; d.params.bf_f1 = bf; d.params.npts_f1 = nF1;
+
+            out = nmr.processing.doFFT2D(d);
+            absSpec = abs(out.spec.data);
+
+            % Expected TPPI-shifted peak positions (cos has two mirror peaks ±f1Sig)
+            %   +f1Sig shifted: f1Sig + SW/2 = 50+250 = 300 → wraps to -200 Hz
+            %   -f1Sig shifted: -f1Sig + SW/2 = -50+250 = +200 Hz  (in range)
+            expectedPos = [(-f1Sig + swF1/2), (f1Sig + swF1/2 - swF1)];  % [+200, -200] Hz
+            binF1 = swF1 / nF1;
+
+            [~, idxF1max] = max(max(absSpec, [], 1));
+            peakHz_F1 = out.spec.hz_f1(idxF1max);
+
+            % Dominant peak must be within 2 bins of one of the two expected positions
+            distToExpected = min(abs(peakHz_F1 - expectedPos));
+            testCase.verifyLessThanOrEqual(distToExpected, binF1 * 2.0, ...
+                sprintf(['TPPI peak at %.1f Hz must be within 2 bins of either ' ...
+                    '%.0f Hz or %.0f Hz (TPPI carrier shift = +SW/2)'], ...
+                    peakHz_F1, expectedPos(1), expectedPos(2)));
+        end
+
+        function testQFPeakPosition(testCase)
+            % QF mode: each F1 column is an independent 1D FID (no quadrature mixing).
+            % A cosine-modulated F1 signal at f1Sig produces peaks at both +f1Sig
+            % and -f1Sig (mirror) in the F1 spectrum (no frequency discrimination).
+            % Verify:
+            %   (a) the F2 peak appears at f2Sig ± binF2
+            %   (b) power at +f1Sig bin is > 0 (primary peak)
+            %   (c) power at -f1Sig bin is also > 0 (QF mirror — expected physics)
+            %   (d) maximum F1 power is at ±f1Sig (within 1.5 bins)
+            nF2 = 128; nF1 = 16;
+            swF2 = 1000; swF1 = 500; bf = 400.0;
+            f2Sig = 200;   % Hz
+            f1Sig = 100;   % Hz
+
+            tF2 = linspace(0, nF2/swF2, nF2)';
+            t1  = (0:nF1-1) / swF1;
+
+            % QF: each column is a cosine-modulated 1D FID
+            f2fid = exp(1i*2*pi*f2Sig*tF2) .* exp(-tF2*5);  % (nF2 x 1)
+            fid   = f2fid .* cos(2*pi*f1Sig*t1);             % (nF2 x nF1)
+
+            d = makeMinimalNmrData2D(nF2, nF1, 'QF');
+            d.raw.fid = fid;
+            d.params.sw_hz    = swF2; d.params.bf    = bf; d.params.npts    = nF2;
+            d.params.sw_hz_f1 = swF1; d.params.bf_f1 = bf; d.params.npts_f1 = nF1;
+
+            out = nmr.processing.doFFT2D(d);
+            absSpec = abs(out.spec.data);
+
+            % (a) F2 peak position
+            [~, idxF2] = max(max(absSpec, [], 2));
+            peakHz_F2 = out.spec.hz(idxF2);
+            binF2 = swF2 / nF2;
+            testCase.verifyEqual(peakHz_F2, f2Sig, 'AbsTol', binF2 * 1.5, ...
+                sprintf('QF: F2 peak at %.1f Hz (expected %.1f Hz)', peakHz_F2, f2Sig));
+
+            % (b)+(c) QF mirror: both +f1Sig and -f1Sig bins have power
+            [~, idxPlus]  = min(abs(out.spec.hz_f1 - f1Sig));
+            [~, idxMinus] = min(abs(out.spec.hz_f1 - (-f1Sig)));
+            testCase.verifyGreaterThan(absSpec(idxF2, idxPlus),  0, ...
+                'QF: power at +f1Sig must be positive (primary peak)');
+            testCase.verifyGreaterThan(absSpec(idxF2, idxMinus), 0, ...
+                sprintf(['QF: power at -f1Sig (mirror) must be positive ' ...
+                    '(QF has no F1 frequency discrimination)']));
+
+            % (d) Global F1 max is near ±f1Sig
+            [~, idxF1max] = max(max(absSpec, [], 1));
+            binF1 = swF1 / nF1;
+            peakHz_F1max = out.spec.hz_f1(idxF1max);
+            testCase.verifyLessThanOrEqual( ...
+                min(abs(peakHz_F1max - f1Sig), abs(peakHz_F1max + f1Sig)), ...
+                binF1 * 1.5, ...
+                sprintf(['QF: F1 max-power bin (%.1f Hz) must be within ±1.5 bins ' ...
+                    'of f1Sig=%.1f Hz or its mirror'], peakHz_F1max, f1Sig));
+        end
+
         %% --- Peak position test (States, synthetic FID) ---
 
         function testPeakPositionStates(testCase)
@@ -331,6 +435,56 @@ classdef TestDoFFT2D < matlab.unittest.TestCase
             testCase.verifyTrue(out.proc.isFT);
             testCase.verifyEqual(size(out.spec.data, 1), 128);
             testCase.verifyEqual(size(out.spec.data, 2), 8);   % States: 16/2
+        end
+
+        %% --- Bug S06-02: doFFT2D reads proc.fid when present ---
+
+        function testProcFidUsedOverRawFid(testCase)
+            % Bug S06-02 regression: if proc.fid is set (e.g. by applyWindow),
+            % doFFT2D must use proc.fid, not raw.fid.
+            % Verify: replacing proc.fid with zeros produces a zero spectrum.
+            nF2 = 64; nF1 = 8;
+            d = makeMinimalNmrData2D(nF2, nF1, 'QF');
+            % Set proc.fid to all-zeros (simulate post-window 2D FID)
+            d.proc.fid = zeros(nF2, nF1);
+            out = nmr.processing.doFFT2D(d);
+            % spec.data must be all (near-)zero because proc.fid was zero
+            testCase.verifyLessThan(max(abs(out.spec.data(:))), 1e-10, ...
+                'doFFT2D must use proc.fid when set (Bug S06-02 regression)');
+        end
+
+        function testApplyWindow2D_ReflectedInFFT2D(testCase)
+            % Bug S06-02 regression: applyWindow writes proc.fid;
+            % doFFT2D must pick it up so the window function is reflected in the spectrum.
+            % Strategy: compare spectra with and without applyWindow.
+            % applyWindow(em) damps the FID tail → narrower peaks (larger peak/neighbor ratio).
+            nF2 = 128; nF1 = 16;
+            d = makeMinimalNmrData2D(nF2, nF1, 'QF');
+            % Use a single-frequency FID to have a measurable peak
+            tF2 = linspace(0, nF2/4000, nF2)';
+            for k = 1:nF1
+                d.raw.fid(:, k) = exp(1i*2*pi*100*tF2) .* exp(-tF2*2);
+            end
+
+            % Without applyWindow: proc.fid absent → doFFT2D uses raw.fid
+            outRaw = nmr.processing.doFFT2D(d);
+
+            % With applyWindow (em, strong lb): proc.fid written with heavier damping
+            dWin = nmr.processing.applyWindow(d, 'em', 'lb', 10.0);
+            outWin = nmr.processing.doFFT2D(dWin);
+
+            % Both should produce a valid spectrum (isFT true, correct size)
+            testCase.verifyTrue(outWin.proc.isFT, ...
+                'proc.isFT must be true after doFFT2D with proc.fid');
+            testCase.verifyEqual(size(outWin.spec.data), [nF2, nF1], ...
+                'QF output size must match input size');
+
+            % Peak power with windowing should differ from raw FFT
+            % (heavier damping broadens the peak but the max value changes)
+            peakRaw = max(abs(outRaw.spec.data(:)));
+            peakWin = max(abs(outWin.spec.data(:)));
+            testCase.verifyNotEqual(peakRaw, peakWin, ...
+                'applyWindow must affect spectrum: proc.fid must be used by doFFT2D (Bug S06-02)');
         end
     end
 

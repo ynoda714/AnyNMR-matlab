@@ -15,13 +15,18 @@ function run_batch_validation(varargin)
 %   run_batch_validation('filter_vendor', 'Bruker');       % ベンダー絞り込み
 %   run_batch_validation('filter_nucleus', '1H');         % 核種絞り込み
 %   run_batch_validation('dry_run', true);                % ロード確認のみ
+%   run_batch_validation('force_rerun', true);            % 全エントリー再実行 (status を無視)
+%   run_batch_validation('filter_status', 'done');        % status='done' を再実行
 %
 % Options (Name-Value):
 %   'registryPath'   (char)      - CSV パス。デフォルト: <projectRoot>/data/list/dataset_registry.csv
 %   'ids'            (cell)      - 実行する dataset_id の明示的リスト。空=全 pending
 %   'filter_vendor'  (char)      - ベンダー名でフィルタ (Bruker / Varian / JEOL)
 %   'filter_nucleus' (char)      - 核種でフィルタ (1H / 13C 等)
-%   'filter_status'  (char)      - ステータスフィルタ。デフォルト 'pending'
+%   'filter_status'  (char)      - ステータスフィルタ。デフォルト 'pending'。
+%                    force_rerun=true のとき無視される。
+%   'force_rerun'    (logical)   - true のとき filter_status を無視して全エントリーを対象とする。
+%                    ロジック変更後の回帰確認に使用。デフォルト: false
 %   'dry_run'        (logical)   - true のとき load のみ実行し FFT 以降をスキップ
 %   'save_png'       (logical)   - true (default) のとき各スペクトル PNG を保存
 %   'snr_threshold'  (numeric|struct) - SNR がこの値を下回ると WARNING 扱い。
@@ -36,6 +41,7 @@ function run_batch_validation(varargin)
     addParameter(p, 'filter_vendor',   '', @ischar);
     addParameter(p, 'filter_nucleus',  '', @ischar);
     addParameter(p, 'filter_status',   'pending', @ischar);
+    addParameter(p, 'force_rerun',     false, @islogical);
     addParameter(p, 'dry_run',         false, @islogical);
     addParameter(p, 'save_png',        true,  @islogical);
     addParameter(p, 'snr_threshold',   [],    @(x) isnumeric(x) || isstruct(x));
@@ -76,7 +82,10 @@ function run_batch_validation(varargin)
     if ~isempty(opt.ids)
         mask = mask & ismember(T.dataset_id, opt.ids);
     end
-    if ~isempty(opt.filter_status)
+    if opt.force_rerun
+        % force_rerun: ignore filter_status and process all entries
+        nmr.util.log.info('force_rerun=true: filter_status ignored, all entries targeted');
+    elseif ~isempty(opt.filter_status)
         mask = mask & strcmp(T.status, opt.filter_status);
     end
     if ~isempty(opt.filter_vendor)

@@ -75,6 +75,8 @@ function nmrData = quantify(nmrData, reference, targets, varargin)
 %   tgt.name = 'Rutin'; tgt.region_idx = 2; tgt.nH = 1;
 %   tgt.mw = 610.52; tgt.mass_mg = 3.08;
 %   nmrData = nmr.processing.quantify(nmrData, ref, tgt);
+%
+% See also: nmr.processing.integrate, nmr.processing.validateQuant
 
     % --- Precondition check ---
     if ~isfield(nmrData, 'quant') || ~isfield(nmrData.quant, 'regions') ...

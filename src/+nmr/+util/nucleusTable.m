@@ -7,6 +7,8 @@
 %   tf   = nmr.util.nucleusTable.isKnown('19F');
 %
 % Reference: IUPAC 2001 receptivity / gyromagnetic ratios
+%
+% See also: nmr.processing.setReference, nmr.relax.computeDosyB
 
     properties (Constant, Access = private)
         % Table columns: nucleus, gamma_rel (relative to 1H), ppm_range_min, ppm_range_max

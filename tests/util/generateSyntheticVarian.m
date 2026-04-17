@@ -23,6 +23,10 @@ function synthPath = generateSyntheticVarian(outputDir, opts)
         opts.solvent    (1,1) string = "CDCl3"
         opts.nblocks    (1,1) double = 1            % P11: >1 simulates array/averaging expt
         opts.dtype      (1,1) string = "float32"   % BUG-01b: 'float32'|'float64'|'int32'|'int16'
+        opts.d1         (1,1) double = NaN          % ADR-014: repetition delay (s), NaN = omit
+        opts.pw         (1,1) double = NaN          % ADR-014: excitation pulse width (us), NaN = omit
+        opts.pw90       (1,1) double = NaN          % ADR-014: 90deg pulse width (us), NaN = omit
+        opts.reffrq     (1,1) double = NaN          % ref frequency (MHz); NaN = omit
     end
 
     synthPath = fullfile(outputDir, 'synthetic.fid');
@@ -70,6 +74,18 @@ function writeProcpar(filepath, opts, np, at)
     writeParam(fid, 'dp',      4, 'y');
     writeParam(fid, 'rfl',     1, 0);
     writeParam(fid, 'rfp',     1, 0);
+    if ~isnan(opts.reffrq)
+        writeParam(fid, 'reffrq', 1, opts.reffrq);
+    end
+    if ~isnan(opts.d1)
+        writeParam(fid, 'd1',  1, opts.d1);
+    end
+    if ~isnan(opts.pw)
+        writeParam(fid, 'pw',  1, opts.pw);
+    end
+    if ~isnan(opts.pw90)
+        writeParam(fid, 'pw90', 1, opts.pw90);
+    end
 end
 
 function writeParam(fid, name, type, value)

@@ -25,6 +25,13 @@ classdef TestFitRelaxation < matlab.unittest.TestCase
         T2_CPMG_delays   = [0.01; 0.05; 0.1; 0.2; 0.5; 1.0]
         T2_CPMG_T2_true  = 0.3
         T2_CPMG_M0_true  = 200.0
+
+        % T2_biexp: M(t) = A1*exp(-t/T2a) + A2*exp(-t/T2b) (ADR-028)
+        T2_biexp_delays  = [0.01; 0.02; 0.05; 0.1; 0.2; 0.5; 1.0; 2.0; 5.0; 10.0]
+        T2_biexp_T2a_true = 0.1
+        T2_biexp_T2b_true = 1.5
+        T2_biexp_A1_true  = 60.0
+        T2_biexp_A2_true  = 40.0
     end
 
     % =========================================================================
@@ -43,6 +50,11 @@ classdef TestFitRelaxation < matlab.unittest.TestCase
 
         function y = makeT2CPMG(testCase)  %#ok<MANU>
             y = testCase.T2_CPMG_M0_true * exp(-testCase.T2_CPMG_delays / testCase.T2_CPMG_T2_true);
+        end
+
+        function y = makeT2biexp(testCase)  %#ok<MANU>
+            y = testCase.T2_biexp_A1_true * exp(-testCase.T2_biexp_delays / testCase.T2_biexp_T2a_true) ...
+              + testCase.T2_biexp_A2_true * exp(-testCase.T2_biexp_delays / testCase.T2_biexp_T2b_true);
         end
     end
 
@@ -463,6 +475,233 @@ classdef TestFitRelaxation < matlab.unittest.TestCase
     end
 
     % =========================================================================
+    % T2 Bi-exponential (ADR-028)
+    % =========================================================================
+    methods (Test)
+
+        function testT2_biexp_T2a_noiseless(testCase)
+            % T2a (short component) noiseless fit within 5%
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.fits(1).T_value, testCase.T2_biexp_T2a_true, ...
+                'RelTol', 0.05, 'T2_biexp: T2a deviation > 5%');
+        end
+
+        function testT2_biexp_T2b_noiseless(testCase)
+            % T2b (long component) noiseless fit within 5%
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.fits(1).T2b, testCase.T2_biexp_T2b_true, ...
+                'RelTol', 0.05, 'T2_biexp: T2b deviation > 5%');
+        end
+
+        function testT2_biexp_A1_noiseless(testCase)
+            % A1 amplitude within 5%
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.fits(1).M0, testCase.T2_biexp_A1_true, ...
+                'RelTol', 0.05, 'T2_biexp: A1 deviation > 5%');
+        end
+
+        function testT2_biexp_A2_noiseless(testCase)
+            % A2 amplitude within 5%
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.fits(1).A2, testCase.T2_biexp_A2_true, ...
+                'RelTol', 0.05, 'T2_biexp: A2 deviation > 5%');
+        end
+
+        function testT2_biexp_r2_noiseless(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyGreaterThan(result.fits(1).r_squared, 0.999);
+        end
+
+        function testT2_biexp_converged(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyTrue(result.fits(1).converged);
+        end
+
+        function testT2_biexp_fractions(testCase)
+            % Fractions should sum to 1 and be consistent with A1/(A1+A2)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            frac   = result.fits(1).fractions;
+            testCase.verifyEqual(sum(frac), 1.0, 'AbsTol', 0.01);
+            testCase.verifyEqual(frac(1), testCase.T2_biexp_A1_true / ...
+                (testCase.T2_biexp_A1_true + testCase.T2_biexp_A2_true), ...
+                'RelTol', 0.05);
+        end
+
+        function testT2_biexp_T2a_less_than_T2b(testCase)
+            % T2a (short) must be < T2b (long) after swap
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyLessThan(result.fits(1).T_value, result.fits(1).T2b);
+        end
+
+        function testT2_biexp_c_is_nan(testCase)
+            % c field should be NaN for T2_biexp
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyTrue(isnan(result.fits(1).c));
+            testCase.verifyTrue(all(isnan(result.fits(1).c_ci)));
+        end
+
+        function testT2_biexp_model_string(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.model, 'A1 * exp(-x/T2a) + A2 * exp(-x/T2b)');
+        end
+
+        function testT2_biexp_experiment_field(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.experiment, 'T2_biexp');
+        end
+
+        function testT2_biexp_noisy(testCase)
+            % 2% noise: T2a and T2b should be within 15%
+            rng(123);
+            y       = testCase.makeT2biexp();
+            y_noisy = y + 0.02 * max(abs(y)) * randn(size(y));
+            result  = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y_noisy, 'T2_biexp');
+            testCase.verifyEqual(result.fits(1).T_value, testCase.T2_biexp_T2a_true, ...
+                'RelTol', 0.15, 'T2_biexp noisy: T2a deviation > 15%');
+            testCase.verifyEqual(result.fits(1).T2b, testCase.T2_biexp_T2b_true, ...
+                'RelTol', 0.15, 'T2_biexp noisy: T2b deviation > 15%');
+        end
+
+        function testT2_biexp_multiRegion(testCase)
+            % 2 regions with different T2 components
+            delays = testCase.T2_biexp_delays;
+            y1 = 60*exp(-delays/0.1) + 40*exp(-delays/1.5);
+            y2 = 80*exp(-delays/0.2) + 20*exp(-delays/2.0);
+            ints = [y1, y2]';   % 2×N
+            result = nmr.relax.fitRelaxation(delays, ints, 'T2_biexp');
+            testCase.verifyEqual(result.nRegions, 2);
+            testCase.verifyTrue(result.fits(1).converged);
+            testCase.verifyTrue(result.fits(2).converged);
+        end
+
+        function testT2_biexp_newFields_exist(testCase)
+            % Biexp-specific fields must exist
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            ft     = result.fits(1);
+            testCase.verifyTrue(isfield(ft, 'T2b'));
+            testCase.verifyTrue(isfield(ft, 'T2b_ci'));
+            testCase.verifyTrue(isfield(ft, 'A2'));
+            testCase.verifyTrue(isfield(ft, 'A2_ci'));
+            testCase.verifyTrue(isfield(ft, 'fractions'));
+        end
+
+        function testT2_biexp_T2b_ci_size(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifySize(result.fits(1).T2b_ci, [1, 2]);
+            testCase.verifySize(result.fits(1).A2_ci,  [1, 2]);
+        end
+
+    end
+
+    % =========================================================================
+    % AIC / BIC (ADR-028)
+    % =========================================================================
+    methods (Test)
+
+        function testAIC_BIC_exist_T2_CPMG(testCase)
+            % AIC/BIC fields should exist for all experiment types
+            y      = testCase.makeT2CPMG();
+            result = nmr.relax.fitRelaxation(testCase.T2_CPMG_delays, y, 'T2_CPMG');
+            testCase.verifyTrue(isfield(result.fits(1), 'aic'));
+            testCase.verifyTrue(isfield(result.fits(1), 'bic'));
+            testCase.verifyTrue(isfield(result.fits(1), 'nParams'));
+        end
+
+        function testAIC_BIC_exist_T1_IR(testCase)
+            y      = testCase.makeT1IR();
+            result = nmr.relax.fitRelaxation(testCase.T1_IR_delays, y, 'T1_IR');
+            testCase.verifyTrue(isfinite(result.fits(1).aic));
+            testCase.verifyTrue(isfinite(result.fits(1).bic));
+        end
+
+        function testAIC_BIC_exist_T2_biexp(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyTrue(isfinite(result.fits(1).aic));
+            testCase.verifyTrue(isfinite(result.fits(1).bic));
+        end
+
+        function testNParams_T2_CPMG(testCase)
+            y      = testCase.makeT2CPMG();
+            result = nmr.relax.fitRelaxation(testCase.T2_CPMG_delays, y, 'T2_CPMG');
+            testCase.verifyEqual(result.fits(1).nParams, 2);
+        end
+
+        function testNParams_T1_IR(testCase)
+            y      = testCase.makeT1IR();
+            result = nmr.relax.fitRelaxation(testCase.T1_IR_delays, y, 'T1_IR');
+            testCase.verifyEqual(result.fits(1).nParams, 3);
+        end
+
+        function testNParams_T2_biexp(testCase)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            testCase.verifyEqual(result.fits(1).nParams, 4);
+        end
+
+        function testBIC_mono_lower_for_monoexp_data(testCase)
+            % For data generated from mono-exponential model, BIC of T2_CPMG
+            % should be lower than T2_biexp (mono model is simpler and sufficient)
+            delays  = testCase.T2_biexp_delays;
+            y_mono  = 100 * exp(-delays / 0.5);
+            resMono = nmr.relax.fitRelaxation(delays, y_mono, 'T2_CPMG');
+            resBi   = nmr.relax.fitRelaxation(delays, y_mono, 'T2_biexp');
+            testCase.verifyLessThan(resMono.fits(1).bic, resBi.fits(1).bic, ...
+                'BIC should favor mono model for mono-exponential data');
+        end
+
+        function testBIC_biexp_lower_for_biexp_data(testCase)
+            % For data generated from bi-exponential model with noise,
+            % BIC of T2_biexp should be lower than T2_CPMG
+            rng(42);
+            delays   = testCase.T2_biexp_delays;
+            y_bi     = testCase.makeT2biexp();
+            y_noisy  = y_bi + 0.005 * max(abs(y_bi)) * randn(size(y_bi));
+            resMono  = nmr.relax.fitRelaxation(delays, y_noisy, 'T2_CPMG');
+            resBi    = nmr.relax.fitRelaxation(delays, y_noisy, 'T2_biexp');
+            testCase.verifyLessThan(resBi.fits(1).bic, resMono.fits(1).bic, ...
+                'BIC should favor biexp model for bi-exponential data');
+        end
+
+    end
+
+    % =========================================================================
+    % Mono-exponential backward compatibility: new fields are NaN
+    % =========================================================================
+    methods (Test)
+
+        function testMono_T2b_is_nan(testCase)
+            y      = testCase.makeT2CPMG();
+            result = nmr.relax.fitRelaxation(testCase.T2_CPMG_delays, y, 'T2_CPMG');
+            testCase.verifyTrue(isnan(result.fits(1).T2b));
+            testCase.verifyTrue(all(isnan(result.fits(1).T2b_ci)));
+            testCase.verifyTrue(isnan(result.fits(1).A2));
+            testCase.verifyTrue(all(isnan(result.fits(1).A2_ci)));
+            testCase.verifyTrue(all(isnan(result.fits(1).fractions)));
+        end
+
+        function testT1_IR_T2b_is_nan(testCase)
+            y      = testCase.makeT1IR();
+            result = nmr.relax.fitRelaxation(testCase.T1_IR_delays, y, 'T1_IR');
+            testCase.verifyTrue(isnan(result.fits(1).T2b));
+        end
+
+    end
+
+    % =========================================================================
     % nmr.relax.plotRelaxation
     % =========================================================================
     methods (Test)
@@ -512,6 +751,27 @@ classdef TestFitRelaxation < matlab.unittest.TestCase
             testCase.verifyError( ...
                 @() nmr.relax.plotRelaxation(result, 'RegionIdx', 99, 'Visible', 'off'), ...
                 'nmr:relax:plotRelaxation:invalidRegionIdx');
+        end
+
+        function testPlotRelaxation_T2_biexp_noError(testCase)
+            % T2_biexp plots without error (component decomposition)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            fig    = nmr.relax.plotRelaxation(result, 'Visible', 'off');
+            testCase.verifyClass(fig, 'matlab.ui.Figure');
+            close(fig);
+        end
+
+        function testPlotRelaxation_T2_biexp_hasMultipleLines(testCase)
+            % T2_biexp should produce more lines than mono (observed + 2 components + sum)
+            y      = testCase.makeT2biexp();
+            result = nmr.relax.fitRelaxation(testCase.T2_biexp_delays, y, 'T2_biexp');
+            fig    = nmr.relax.plotRelaxation(result, 'Visible', 'off');
+            ax     = findobj(fig, 'Type', 'axes');
+            lines  = findobj(ax, 'Type', 'line');
+            testCase.verifyGreaterThanOrEqual(numel(lines), 4, ...
+                'T2_biexp plot should have at least 4 lines (obs + comp_a + comp_b + sum)');
+            close(fig);
         end
 
     end

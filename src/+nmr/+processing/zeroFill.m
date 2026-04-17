@@ -16,6 +16,8 @@
 %   - Reads from proc.fid if present (e.g. after applyWindow), else raw.fid
 %   - Zero-padded result written to proc.fid -- raw.fid is never modified
 %   - params.npts is NOT updated here; doFFT updates it from the actual FFT size
+%
+% See also: nmr.processing.applyWindow, nmr.processing.doFFT
 
     if nmrData.proc.isFT
         error('nmr:processing:zeroFill:alreadyFT', ...

@@ -61,6 +61,8 @@ function T = buildFeatureMatrix(nmrDataArray, varargin)
 %   % Passing to PCA
 %   M = table2array(T(:, 1:end-3));   % exclude 3 meta columns
 %   [coeff, score] = pca(M);
+%
+% See also: nmr.ml.toTable, nmr.ml.runPCA, nmr.ml.runPLSDA
 
 % ---------- Input validation ----------
 p = inputParser;

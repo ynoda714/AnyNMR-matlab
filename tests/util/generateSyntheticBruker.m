@@ -29,6 +29,9 @@ function synthPath = generateSyntheticBruker(baseDir, varargin)
     addParameter(p, 'nucleus',    '1H');
     addParameter(p, 'DTYPA',       0);
     addParameter(p, 'omitDTYPA',   false);   % P10: if true, skip DTYPA line in acqus
+    addParameter(p, 'O1',          NaN);     % CAL-02: carrier offset Hz (NaN = omit field)
+    addParameter(p, 'D1',          NaN);     % ADR-014: D[1] repetition delay (s), NaN = omit D array
+    addParameter(p, 'P1',          NaN);     % ADR-014: P[1] excitation pulse width (us), NaN = omit P array
     parse(p, varargin{:});
     opt = p.Results;
 
@@ -67,6 +70,9 @@ function synthPath = generateSyntheticBruker(baseDir, varargin)
     fprintf(fout, '##$SW_h= %.6f\n', sw);
     fprintf(fout, '##$TD= %d\n', TD);
     fprintf(fout, '##$GRPDLY= %.4f\n', grpdly);
+    if ~isnan(opt.O1)
+        fprintf(fout, '##$O1= %.6f\n', opt.O1);
+    end
     if ~opt.omitDTYPA
         fprintf(fout, '##$DTYPA= %d\n', opt.DTYPA);
     end
@@ -75,6 +81,16 @@ function synthPath = generateSyntheticBruker(baseDir, varargin)
     fprintf(fout, '##$PULPROG= <zg>\n');
     fprintf(fout, '##$TE= 298.0\n');
     fprintf(fout, '##$SOLVENT= <CDCl3>\n');
+    if ~isnan(opt.D1)
+        % Write minimal D array (0..1): D[0]=0, D[1]=d1
+        fprintf(fout, '##$D= (0..1)\n');
+        fprintf(fout, '0 %.10g\n', opt.D1);
+    end
+    if ~isnan(opt.P1)
+        % Write minimal P array (0..1): P[0]=0, P[1]=pw
+        fprintf(fout, '##$P= (0..1)\n');
+        fprintf(fout, '0 %.10g\n', opt.P1);
+    end
     fprintf(fout, '##END=\n');
     fclose(fout);
 

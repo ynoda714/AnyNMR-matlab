@@ -40,6 +40,9 @@
 %   nmrData.params.sw_hz_f1   -- F1 spectral width (Hz)
 %   nmrData.params.bf_f1      -- F1 base frequency (MHz)
 %   nmrData.params.ref_ppm_f1 -- F1 reference offset (ppm)
+%
+% See also: nmr.processing.doFFT, nmr.processing.autoPhaseF1,
+%           nmr.processing.applyWindow
 
     p = inputParser;
     addParameter(p, 'firstPointCorr', true, @islogical);  % B-4: default true (ADR-013)
@@ -55,9 +58,12 @@
             'nmrData.params.fnmode_f1 is required. Is this a 2D dataset?');
     end
 
-    % Select FID source
+    % Select FID source (priority: proc.fid2D > proc.fid > raw.fid)
+    % proc.fid is written by applyWindow / zeroFill; proc.fid2D is a legacy path.
     if isfield(nmrData.proc, 'fid2D') && ~isempty(nmrData.proc.fid2D)
         fid = nmrData.proc.fid2D;
+    elseif isfield(nmrData.proc, 'fid') && ~isempty(nmrData.proc.fid)
+        fid = nmrData.proc.fid;
     else
         fid = nmrData.raw.fid;    % (nF2 x nF1)
     end

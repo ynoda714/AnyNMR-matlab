@@ -249,6 +249,26 @@ classdef TestQuantify < matlab.unittest.TestCase
             testCase.verifyGreaterThan(numel(d.quant.validation.messages), 0);
         end
 
+        function testValidateQuant_criticalMsgContainsT1Label_S09P2O1(testCase)
+            % S09-P2-01 回帰テスト: d1 < 5*T1 の CRITICAL メッセージに
+            % 'T1 = x.xx s' 書式が含まれることを確認する。
+            % 修正前: sprintf('d1 = %.2f s (%.2f s)', d1, t1) → T1ラベルなし
+            % 修正後: sprintf('d1 = %.2f s < 5xT1 (T1 = %.2f s): ...', d1, t1)
+            %
+            % S-09 実パラメータ: d1=1.5 s, T1max=0.8 s → 1.5 < 5*0.8=4.0 → CRITICAL
+            d = nmr.processing.validateQuant(testCase.NmrDataTwo, ...
+                                             'd1', 1.5, 't1max', 0.8, 'snr', 250);
+            testCase.verifyEqual(d.quant.validation.status, 'critical', ...
+                'S-09: d1=1.5s < 5*T1(0.8s)=4.0s must yield CRITICAL status');
+            msgs = strjoin(d.quant.validation.messages, ' ');
+            testCase.verifyTrue(contains(msgs, 'T1 ='), ...
+                'CRITICAL d1 message must contain "T1 =" label (S09-P2-01 regression)');
+            testCase.verifyTrue(contains(msgs, '1.50'), ...
+                'CRITICAL message must display d1=1.50 s');
+            testCase.verifyTrue(contains(msgs, '0.80'), ...
+                'CRITICAL message must display T1=0.80 s');
+        end
+
         function testValidateQuant_storedParams(testCase)
             % 入力パラメータが validation に保存される
             d = nmr.processing.validateQuant(testCase.NmrDataTwo, ...

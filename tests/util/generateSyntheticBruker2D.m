@@ -20,6 +20,8 @@ function synthPath = generateSyntheticBruker2D(baseDir, varargin)
 %   T1          - F1 T1 relaxation times s (default: [0.05])
 %   DTYPA     - Data type: 0=int32, 2=float64 (default: 0)
 %   XDIM      - Sub-matrix tile size (0 = no tiling)  (default: 0)
+%   O1_f1     - acqu2s O1 carrier offset Hz (NaN = omit field)  (default: NaN)
+%   BF1_f1    - F1 observer frequency MHz  (default: same as BF1)
 %
 % Output:
 %   synthPath - Path to created experiment folder (contains ser+acqus+acqu2s)
@@ -40,6 +42,8 @@ function synthPath = generateSyntheticBruker2D(baseDir, varargin)
     addParameter(p, 'T1',          [0.05]);
     addParameter(p, 'DTYPA',       0);
     addParameter(p, 'XDIM',        0);   % 0 = standard sequential storage
+    addParameter(p, 'O1_f1',       NaN); % acqu2s O1 carrier offset Hz; NaN = omit
+    addParameter(p, 'BF1_f1',      NaN); % F1 observer freq MHz; NaN = same as BF1
     parse(p, varargin{:});
     opt = p.Results;
 
@@ -143,7 +147,11 @@ function synthPath = generateSyntheticBruker2D(baseDir, varargin)
     fclose(fout);
 
     % --- Write acqu2s (F1 parameters) ---
-    acqu2sContent = sprintf(['##TITLE= Synthetic Bruker 2D acqu2s\n' ...
+    bf_f1_val = bf;
+    if ~isnan(opt.BF1_f1)
+        bf_f1_val = opt.BF1_f1;
+    end
+    acqu2sBase = sprintf(['##TITLE= Synthetic Bruker 2D acqu2s\n' ...
         '##JCAMP-DX= 5.00 Bruker JCAMP library\n' ...
         '##$BF1= %.6f\n' ...
         '##$SW_h= %.6f\n' ...
@@ -152,9 +160,12 @@ function synthPath = generateSyntheticBruker2D(baseDir, varargin)
         '##$DTYPA= %d\n' ...
         '##$BYTORDA= 0\n' ...
         '##$NUC1= <%s>\n' ...
-        '##$FnMODE= %d\n' ...
-        '##END=\n'], ...
-        bf, swF1, nF1, opt.DTYPA, opt.nucleus2, fnMode);
+        '##$FnMODE= %d\n'], ...
+        bf_f1_val, swF1, nF1, opt.DTYPA, opt.nucleus2, fnMode);
+    if ~isnan(opt.O1_f1)
+        acqu2sBase = [acqu2sBase, sprintf('##$O1= %.6f\n', opt.O1_f1)];
+    end
+    acqu2sContent = [acqu2sBase, '##END=\n'];
 
     fout = fopen(fullfile(synthPath, 'acqu2s'), 'w');
     fprintf(fout, '%s', acqu2sContent);

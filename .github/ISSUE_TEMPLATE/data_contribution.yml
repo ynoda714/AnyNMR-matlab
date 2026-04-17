@@ -1,0 +1,108 @@
+name: Data Contribution
+description: Share NMR test data to expand AnyNMR coverage
+title: "[Data] W-xx — "
+labels: ["data-contribution"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for contributing NMR data! Data contributions are the highest-impact way
+        to expand support for rare nuclei, vendors, and experiment types.
+
+        Before submitting, please confirm:
+        - You own or are authorized to share this data
+        - The data can be released under an open license (e.g., CC BY 4.0)
+        - The dataset includes **raw FID + acquisition parameters** (not processed-only exports)
+
+        For detailed instructions, see [CONTRIBUTING.md](../../blob/main/CONTRIBUTING.md#how-to-contribute-data).
+
+  - type: dropdown
+    id: wanted_id
+    attributes:
+      label: Wanted-Data ID
+      description: Select the item from the Wanted Data table in CONTRIBUTING.md, or choose "Other"
+      options:
+        - "W-1 — JEOL ¹⁵N (1D or HSQC, .jdf raw FID)"
+        - "W-2 — Any vendor ¹¹B 1D"
+        - "W-3 — Any vendor ²H (deuterium) 1D"
+        - "W-4 — Any vendor ²⁹Si 1D"
+        - "W-5 — Any vendor ²³Na 1D"
+        - "W-6 — Bruker/JEOL/MestReNova JCAMP-DX vendor dialect"
+        - "W-7 — Any vendor JCAMP-DX ¹⁹F or ³¹P"
+        - "W-8 — Varian/JEOL ROESY 2D"
+        - "W-9 — JEOL ¹⁵N-HSQC 2D"
+        - "W-10 — Varian/JEOL J-resolved 2D"
+        - "W-11 — Varian/JEOL DEPT-HSQC 2D"
+        - "W-12 — Any vendor 2D nmrML"
+        - "Other (describe below)"
+    validations:
+      required: true
+
+  - type: input
+    id: vendor
+    attributes:
+      label: Vendor
+      placeholder: "e.g., JEOL, Bruker, Varian"
+    validations:
+      required: true
+
+  - type: input
+    id: experiment_nucleus
+    attributes:
+      label: Experiment / Nucleus
+      placeholder: "e.g., ¹⁵N-HSQC, ¹¹B 1D zg"
+    validations:
+      required: true
+
+  - type: input
+    id: dataset_url
+    attributes:
+      label: Dataset URL
+      description: Public, persistent URL (Zenodo, MetaboLights, BMRB, figshare, etc.)
+      placeholder: "https://zenodo.org/records/..."
+    validations:
+      required: true
+
+  - type: input
+    id: license
+    attributes:
+      label: License
+      placeholder: "e.g., CC BY 4.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Brief Description
+      description: Sample, solvent, field strength, temperature, spectrometer model, etc.
+      placeholder: |
+        1 mM caffeine in D₂O, 500 MHz, 25 °C
+        Spectrometer: JEOL JNM-ECX500
+        Acquisition software: Delta v5.3
+    validations:
+      required: true
+
+  - type: input
+    id: acq_software_version
+    attributes:
+      label: Acquisition Software Version (if known)
+      placeholder: "e.g., TopSpin 4.1.4, Delta 5.3, VnmrJ 4.2"
+
+  - type: checkboxes
+    id: files_included
+    attributes:
+      label: Files Included in Dataset
+      description: Check all that apply
+      options:
+        - label: Raw FID file(s) (`fid`, `ser`, `.jdf`, etc.)
+        - label: Acquisition parameter file(s) (`acqus`, `procpar`, etc.)
+        - label: Processed data (optional, for reference)
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional Notes
+      description: Any other relevant information (known quirks, related publications, etc.)

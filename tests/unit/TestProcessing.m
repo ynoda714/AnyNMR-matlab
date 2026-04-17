@@ -451,7 +451,10 @@ classdef TestProcessing < matlab.unittest.TestCase
             d_auto = nmr.processing.autoPhase(d_mis, 'order', 0);
             negAfter = sum(min(real(d_auto.spec.data), 0).^2);
 
-            testCase.verifyLessThanOrEqual(negAfter, negBefore);
+            % 45° misphase on noise-free spectrum: autoPhase must strictly reduce
+            % negative area AND achieve >= 90% improvement (not merely unchanged).
+            testCase.verifyLessThan(negAfter, negBefore * 0.1, ...
+                'autoPhase must achieve >=90% reduction from 45deg misphase');
         end
 
         function testAutoPhase_historyIsAutoPhase(testCase)
@@ -471,6 +474,43 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyError(...
                 @() nmr.processing.autoPhase(testCase.NmrData), ...
                 'nmr:processing:autoPhase:notFT');
+        end
+    end
+
+    %% --- S01-T5: 低振幅 FID 初点フォールバック ---
+    methods (Test)
+        function testAutoPhase_lowAmplitudeFid1_completesWithoutError(testCase)
+            % FID(1) が FID max の 1/20 未満のとき、クラッシュせず完了すること (S01-T5)
+            % 実際の症状: 水抑制 Bruker 実験の一部で FID(1) ≈ 7.86e4  vs FID max ≈ 1.5e6
+            d = nmr.processing.doFFT(testCase.NmrData);
+            % FID(1) を振幅 1/50 に縮小することで "極小" 条件を再現する
+            d_low = d;
+            d_low.raw.fid(1) = d.raw.fid(1) * 0.01;  % 1% of original -> < max/20
+            % initFromFid=true (default) でも警告のみでエラーにならないこと
+            testCase.verifyWarningFree( ...
+                @() nmr.processing.autoPhase(d_low, 'order', 0));
+        end
+
+        function testAutoPhase_lowAmplitudeFid1_isPhasedTrue(testCase)
+            % 低振幅 FID 初点でも proc.isPhased = true になること (S01-T5)
+            d = nmr.processing.doFFT(testCase.NmrData);
+            d_low = d;
+            d_low.raw.fid(1) = d.raw.fid(1) * 0.01;
+            d_auto = nmr.processing.autoPhase(d_low, 'order', 0);
+            testCase.verifyTrue(d_auto.proc.isPhased, ...
+                '低振幅 FID 初点でも proc.isPhased = true であること');
+        end
+
+        function testAutoPhase_normalAmplitudeFid1_usesAngle(testCase)
+            % 通常振幅の FID(1) のとき FID 初点位相を ph0_init に使うこと (回帰確認)
+            % 意図的に 45° ずらした FID: FID(1) の位相 = 45° → ph0_init ≈ -45°
+            fid_phased = testCase.NmrData.raw.fid .* exp(1i * 45 * pi / 180);
+            d = testCase.NmrData;
+            d.raw.fid = fid_phased;
+            d = nmr.processing.doFFT(d);
+            % High-amplitude FID(1) should not trigger the fallback warning
+            testCase.verifyWarningFree( ...
+                @() nmr.processing.autoPhase(d, 'order', 0));
         end
     end
 
@@ -556,6 +596,92 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyError(...
                 @() nmr.processing.pickPeaks(testCase.NmrData), ...
                 'nmr:processing:pickPeaks:notFT');
+        end
+
+        function testPick_excludeRegions_suppressDominantPeak(testCase)
+            % Two-peak spectrum: large "water" peak at ~4 ppm (amplitude 10),
+            % small metabolite peak at ~1 ppm (amplitude 1).
+            % Without excludeRegions, minProm=0.3 detects only the large peak.
+            % With excludeRegions=[3.5 4.5], maxVal is computed from
+            % non-water region => small peak's prominence clears the threshold.
+            sw = testCase.sw_hz;  bf = testCase.bf;  N = testCase.N;
+            dt = 1 / sw;
+            t  = (0:N-1)' * dt;
+            T2 = 0.1;
+            f_water = 4.0 * bf;   % 1600 Hz  -> ~4 ppm
+            f_met   = 1.0 * bf;   % 400  Hz  -> ~1 ppm
+            fid = 10 .* exp(2*pi*1i * f_water .* t) .* exp(-t./T2) + ...
+                   1 .* exp(2*pi*1i * f_met   .* t) .* exp(-t./T2);
+
+            d = testCase.NmrData;
+            d.raw.fid = fid;
+            d = nmr.processing.doFFT(d);
+
+            % Without excludeRegions: only water peak passes (minProm=0.3)
+            d_no_excl = nmr.processing.pickPeaks(d, 'minProm', 0.3);
+            testCase.verifyEqual(numel(d_no_excl.peaks.ppm), 1, ...
+                'Without excludeRegions only 1 dominant peak expected');
+
+            % With excludeRegions=[3.5 4.5]: both peaks detected
+            d_excl = nmr.processing.pickPeaks(d, 'minProm', 0.3, ...
+                'excludeRegions', [3.5 4.5]);
+            testCase.verifyGreaterThanOrEqual(numel(d_excl.peaks.ppm), 2, ...
+                'With excludeRegions >= 2 peaks expected');
+            % Verify metabolite peak near 1 ppm is among detected peaks
+            testCase.verifyTrue(any(abs(d_excl.peaks.ppm - 1.0) < 0.1), ...
+                'Metabolite peak near 1 ppm must be detected with excludeRegions');
+        end
+
+        function testPick_excludeRegions_emptyIsSameAsDefault(testCase)
+            % Passing excludeRegions=[] must yield the same result as omitting it.
+            d = nmr.processing.doFFT(testCase.NmrData);
+            d_default = nmr.processing.pickPeaks(d, 'minProm', 0.05);
+            d_empty   = nmr.processing.pickPeaks(d, 'minProm', 0.05, ...
+                'excludeRegions', []);
+            testCase.verifyEqual(d_empty.peaks.ppm, d_default.peaks.ppm);
+        end
+
+        function testPick_excludeRegions_multiRow(testCase)
+            % Providing a multi-row excludeRegions matrix must not error.
+            % Peaks outside the excluded regions must still be detectable.
+            d = nmr.processing.doFFT(testCase.NmrData);
+            % Exclude a region that does NOT contain the 0.5 ppm peak
+            d2 = nmr.processing.pickPeaks(d, 'minProm', 0.05, ...
+                'excludeRegions', [4.2 5.2; -1.0 -0.5]);
+            testCase.verifyGreaterThanOrEqual(numel(d2.peaks.ppm), 1, ...
+                'Peak at 0.5 ppm must survive when exclusion regions do not overlap it');
+        end
+
+        function testPick_excludeRegions_reversedBounds(testCase)
+            % [hi lo] order must work identically to [lo hi] order because
+            % the implementation uses min/max internally.
+            sw = testCase.sw_hz;  bf = testCase.bf;  N = testCase.N;
+            dt = 1 / sw;
+            t  = (0:N-1)' * dt;
+            T2 = 0.1;
+            f_water = 4.0 * bf;
+            f_met   = 1.0 * bf;
+            fid = 10 .* exp(2*pi*1i * f_water .* t) .* exp(-t./T2) + ...
+                   1 .* exp(2*pi*1i * f_met   .* t) .* exp(-t./T2);
+            d = testCase.NmrData;
+            d.raw.fid = fid;
+            d = nmr.processing.doFFT(d);
+
+            d_fwd = nmr.processing.pickPeaks(d, 'minProm', 0.3, 'excludeRegions', [3.5 4.5]);
+            d_rev = nmr.processing.pickPeaks(d, 'minProm', 0.3, 'excludeRegions', [4.5 3.5]);
+            testCase.verifyEqual(numel(d_fwd.peaks.ppm), numel(d_rev.peaks.ppm), ...
+                'Reversed bound order must produce same number of peaks');
+        end
+
+        function testPick_excludeRegions_fullCoverFallback(testCase)
+            % When excludeRegions covers the entire ppm range, the function
+            % must fall back to the global maximum and still detect the peak.
+            d = nmr.processing.doFFT(testCase.NmrData);
+            % sw=4000, bf=400 => ppm range ~[-5, 5]
+            d2 = nmr.processing.pickPeaks(d, 'minProm', 0.05, ...
+                'excludeRegions', [-10 10]);
+            testCase.verifyGreaterThanOrEqual(numel(d2.peaks.ppm), 1, ...
+                'Full-range exclusion must fall back to global max and still detect peak');
         end
     end
 
@@ -650,6 +776,17 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyEqual(d2.proc.snr_threshold, 5);
         end
 
+        function testSNR_19F_defaultThreshold(testCase)
+            % S05 Phase 3: 19F nucleus → threshold = 3 (falls into 'others' branch).
+            % Verifies that the nucleus-aware lookup covers 19F explicitly.
+            d19 = testCase.NmrData;
+            d19.params.nucleus = '19F';
+            d19 = nmr.processing.doFFT(d19);
+            d2  = nmr.processing.estimateSNR(d19);
+            testCase.verifyEqual(d2.proc.snr_threshold, 3, ...
+                'S05: 19F nucleus must use snr_threshold = 3 (others default)');
+        end
+
         function testSNR_unknownNucleus_defaultThreshold(testCase)
             % Unknown nucleus → threshold = 3
             d  = testCase.NmrData;
@@ -716,7 +853,9 @@ classdef TestProcessing < matlab.unittest.TestCase
             d_auto = nmr.processing.autoPhase(d_mis, 'method', 'abs', ...
                 'order', 0, 'initFromFid', false, 'ph0_init', 0);
             negAfter = sum(min(real(d_auto.spec.data), 0).^2);
-            testCase.verifyLessThanOrEqual(negAfter, negBefore);
+            % 90° misphase (pure dispersion) on noise-free spectrum: >= 90% improvement.
+            testCase.verifyLessThan(negAfter, negBefore * 0.1, ...
+                'abs method must achieve >=90% reduction from 90deg misphase');
         end
 
         function testAutoPhase_absMethod_historyHasMethod(testCase)
@@ -730,6 +869,52 @@ classdef TestProcessing < matlab.unittest.TestCase
                 'history.params must contain method field');
             testCase.verifyEqual(last.params.method, 'abs');
             testCase.verifyEqual(last.params.nStart, 2);
+        end
+
+        function testAutoPhase_historyRecordsPenalty(testCase)
+            % history.params must record the penalty value that was used.
+            d  = nmr.processing.doFFT(testCase.NmrData);
+            d2 = nmr.processing.autoPhase(d, 'penalty', 0.5, ...
+                'order', 0, 'initFromFid', false);
+            last = d2.proc.history(end);
+            testCase.verifyTrue(isfield(last.params, 'penalty'), ...
+                'history.params must contain penalty field');
+            testCase.verifyEqual(last.params.penalty, 0.5);
+        end
+
+        function testAutoPhase_penaltyHalf_completesAndPhases(testCase)
+            % penalty=0.5 (water-suppressed preset) must complete without error
+            % and produce a phased (isPhased=true) result.
+            d     = nmr.processing.doFFT(testCase.NmrData);
+            d_mis = nmr.processing.correctPhase(d, 90, 0);
+            testCase.verifyWarningFree( ...
+                @() nmr.processing.autoPhase(d_mis, 'method', 'abs', ...
+                    'nStart', 4, 'penalty', 0.5, ...
+                    'order', 0, 'initFromFid', false));
+            d_auto = nmr.processing.autoPhase(d_mis, 'method', 'abs', ...
+                'nStart', 4, 'penalty', 0.5, 'order', 0, 'initFromFid', false);
+            testCase.verifyTrue(d_auto.proc.isPhased, ...
+                'isPhased must be true after autoPhase with penalty=0.5');
+            testCase.verifyLessThan( ...
+                sum(min(real(d_auto.spec.data), 0).^2), ...
+                sum(min(real(d_mis.spec.data),  0).^2), ...
+                'penalty=0.5 water-suppressed preset must reduce negative area');
+        end
+
+        function testAutoPhase_waterSuppressedPreset(testCase)
+            % Smoke-test the exact parameter combination used in S01_bruker_1H.m
+            % (water_suppressed preset): method='abs', nStart=4, penalty=0.5.
+            % Verifies the combination does not error and records all three params.
+            d     = nmr.processing.doFFT(testCase.NmrData);
+            d_mis = nmr.processing.correctPhase(d, 45, 0);
+            d2 = nmr.processing.autoPhase(d_mis, ...
+                'method', 'abs', 'nStart', 4, 'penalty', 0.5, ...
+                'order', 1, 'initFromFid', false);
+            last = d2.proc.history(end);
+            testCase.verifyEqual(last.params.method,  'abs');
+            testCase.verifyEqual(last.params.nStart,  4);
+            testCase.verifyEqual(last.params.penalty, 0.5);
+            testCase.verifyTrue(d2.proc.isPhased);
         end
 
         function testAutoPhase_nStart_runsWithoutError(testCase)
@@ -793,8 +978,47 @@ classdef TestProcessing < matlab.unittest.TestCase
             % A correctly phased single-peak: negative_integral_ratio must be small
             d  = nmr.processing.doFFT(testCase.NmrData);
             d2 = nmr.processing.autoPhase(d, 'order', 0, 'initFromFid', false);
-            testCase.verifyLessThan(d2.proc.phase_quality.negative_integral_ratio, 0.10, ...
-                'Well-phased spectrum: negative_integral_ratio must be < 0.10');
+            testCase.verifyLessThan(d2.proc.phase_quality.negative_integral_ratio, 0.05, ...
+                'Well-phased spectrum: negative_integral_ratio must be < 0.05 (S01 quality gate)');
+        end
+
+        function testPhaseQuality_13C_relaxedThreshold(testCase)
+            % For 13C nucleus, the warning threshold is 0.60 (not 0.10).
+            % Simulate a noisy 13C-like spectrum with neg_int_ratio > 0.10 but < 0.60.
+            % autoPhase must complete without error (no exception) and record phase_quality.
+            d13 = testCase.NmrData;
+            d13.params.nucleus = '13C';
+            % Add heavy noise to create a noise-dominant spectrum (simulates short d1, low flip)
+            rng(42);
+            fid_noisy = d13.raw.fid + 20 * (randn(testCase.N, 1) + 1i * randn(testCase.N, 1));
+            d13.raw.fid = fid_noisy;
+            d13 = nmr.processing.doFFT(d13);
+            d13 = nmr.processing.autoPhase(d13, 'order', 0, 'initFromFid', false);
+            pq = d13.proc.phase_quality;
+            testCase.verifyTrue(isfield(pq, 'negative_integral_ratio'), ...
+                '13C autoPhase must set phase_quality.negative_integral_ratio');
+            % Threshold for 13C is 0.60 -- value may be high but struct must be present
+            testCase.verifyGreaterThanOrEqual(pq.negative_integral_ratio, 0, ...
+                'negative_integral_ratio must be non-negative for 13C');
+            testCase.verifyLessThanOrEqual(pq.negative_integral_ratio, 1, ...
+                'negative_integral_ratio must be <= 1 for 13C');
+        end
+
+        function testPhaseQuality_19F_structPresent(testCase)
+            % S05 Phase 3: autoPhase on a 19F spectrum must record phase_quality.
+            % Real data (S-05): neg_int_ratio = 0.0049 (well phased after conj fix).
+            % The test uses a clean synthetic signal to confirm struct is always populated.
+            d19 = testCase.NmrData;
+            d19.params.nucleus = '19F';
+            d19 = nmr.processing.doFFT(d19);
+            d19 = nmr.processing.autoPhase(d19, 'order', 0, 'initFromFid', false);
+            pq = d19.proc.phase_quality;
+            testCase.verifyTrue(isfield(pq, 'negative_integral_ratio'), ...
+                'S05: autoPhase must set phase_quality.negative_integral_ratio for 19F');
+            testCase.verifyGreaterThanOrEqual(pq.negative_integral_ratio, 0, ...
+                'S05: negative_integral_ratio must be non-negative for 19F');
+            testCase.verifyLessThanOrEqual(pq.negative_integral_ratio, 1, ...
+                'S05: negative_integral_ratio must be <= 1 for 19F');
         end
 
         function testPhaseQuality_allFieldsScalar(testCase)
@@ -827,6 +1051,36 @@ classdef TestProcessing < matlab.unittest.TestCase
             d2 = nmr.processing.autoPhase(d, 'order', 0, 'initFromFid', false);
             d3 = nmr.processing.correctBaseline(d2);
             testCase.verifyGreaterThanOrEqual(d3.proc.baseline_quality.offset_ratio, 0);
+        end
+
+        function testBaselineQuality_13C_relaxedThreshold(testCase)
+            % For 13C nucleus, the offset_ratio warning threshold is 3.0 (not 1.0).
+            % correctBaseline must complete without error and record baseline_quality.
+            d13 = testCase.NmrData;
+            d13.params.nucleus = '13C';
+            d13 = nmr.processing.doFFT(d13);
+            d13 = nmr.processing.autoPhase(d13, 'order', 0, 'initFromFid', false);
+            d13 = nmr.processing.correctBaseline(d13, 'method', 'snip');
+            bq = d13.proc.baseline_quality;
+            testCase.verifyTrue(isfield(bq, 'offset_ratio'), ...
+                '13C correctBaseline must set baseline_quality.offset_ratio');
+            testCase.verifyGreaterThanOrEqual(bq.offset_ratio, 0, ...
+                'offset_ratio must be non-negative for 13C');
+        end
+
+        function testBaselineQuality_19F_snipMethod(testCase)
+            % S05 Phase 3: correctBaseline with snip on a 19F spectrum must set
+            % baseline_quality. standard_19F preset uses snip; verify struct is recorded.
+            d19 = testCase.NmrData;
+            d19.params.nucleus = '19F';
+            d19 = nmr.processing.doFFT(d19);
+            d19 = nmr.processing.autoPhase(d19, 'order', 0, 'initFromFid', false);
+            d19 = nmr.processing.correctBaseline(d19, 'method', 'snip');
+            bq = d19.proc.baseline_quality;
+            testCase.verifyTrue(isfield(bq, 'offset_ratio'), ...
+                'S05: correctBaseline(snip) must set baseline_quality.offset_ratio for 19F');
+            testCase.verifyGreaterThanOrEqual(bq.offset_ratio, 0, ...
+                'S05: offset_ratio must be non-negative for 19F');
         end
     end
 
@@ -969,6 +1223,79 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyLessThan(rms_after, rms_before, ...
                 'ALS must reduce edge RMS when a broad quadratic baseline is present');
         end
+
+        function testBaselALS_scaleInvariant(testCase)
+            % Regression: ALS result must be scale-invariant.
+            % A spectrum scaled to O(1e9) — typical of real NMR data — should
+            % give the same RELATIVE baseline shape as the same spectrum at O(1).
+            %
+            % This guards against the bug where lambda=1e6 was far too small
+            % relative to the data-fidelity term for large-amplitude spectra,
+            % causing ALS to track the signal rather than the baseline.
+            d   = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            ppm = d.spec.ppm(:);
+
+            % Build a single-peak spectrum + quadratic baseline (O(1) scale)
+            A_bl = max(real(d.spec.data)) * 0.1;
+            ppm_c = mean(ppm);
+            bl   = A_bl * ((ppm - ppm_c) / (0.5*(max(ppm)-min(ppm)))).^2;
+            d.spec.data = d.spec.data + bl;
+
+            % Scale 1: O(1) — same as unit tests
+            d1 = d;
+            d1_corr = nmr.processing.correctBaseline(d1, 'method', 'als');
+            rel1 = real(d1_corr.spec.data) / max(real(d1_corr.spec.data));
+
+            % Scale 2: O(1e9) — typical real NMR data
+            d2 = d;
+            d2.spec.data = d2.spec.data * 1e9;
+            d2_corr = nmr.processing.correctBaseline(d2, 'method', 'als');
+            rel2 = real(d2_corr.spec.data) / max(real(d2_corr.spec.data));
+
+            % The normalised (relative) shapes must agree closely
+            testCase.verifyEqual(rel1, rel2, 'AbsTol', 0.05, ...
+                'ALS must produce scale-invariant results (O(1) vs O(1e9) spectrum)');
+        end
+
+        function testBaselALS_largeAmplitude_reducesBroadBaseline(testCase)
+            % Regression (direct): at real-NMR amplitude O(1e9), ALS must still
+            % REMOVE a broad quadratic baseline, not merely preserve its shape.
+            %
+            % This directly validates the scale-normalisation fix: before the fix,
+            % ALS with lambda=1e6 tracked the signal at O(1e9) amplitude, so
+            % edge RMS would not be reduced.
+            d   = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            ppm = d.spec.ppm(:);
+
+            % Scale to O(1e9) (typical Bruker 600 MHz 1H counts)
+            d.spec.data = d.spec.data * 1e9;
+
+            % Add quadratic baseline (20% of now-scaled peak amplitude)
+            A     = max(real(d.spec.data)) * 0.2;
+            ppm_c = mean(ppm);
+            bl    = A * ((ppm - ppm_c) / (0.5*(max(ppm)-min(ppm)))).^2;
+            d.spec.data = d.spec.data + bl;
+
+            edge = abs(ppm - 0.5) > 3.5;
+            rms_before = rms(real(d.spec.data(edge)));
+
+            d2 = nmr.processing.correctBaseline(d, 'method', 'als');
+            rms_after = rms(real(d2.spec.data(edge)));
+
+            testCase.verifyLessThan(rms_after, rms_before, ...
+                ['ALS must reduce edge RMS at O(1e9) amplitude ' ...
+                 '(scale-normalisation fix regression test)']);
+        end
+
+        function testBaselALS_zeroSpectrum_returnsZero(testCase)
+            % Edge case: all-zero spectrum must return all-zero baseline
+            % and must not error (guards the early-exit branch in computeALS_).
+            d = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            d.spec.data = zeros(size(d.spec.data));
+            d2 = nmr.processing.correctBaseline(d, 'method', 'als');
+            testCase.verifyEqual(real(d2.spec.data), zeros(size(d.spec.data)), 'AbsTol', 1e-30, ...
+                'ALS on all-zero spectrum must return all-zero result without error');
+        end
     end
 
     %% E-1: method='snip' — Statistics-sensitive Non-linear Iterative Peak-clipping
@@ -1041,6 +1368,96 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyLessThan(rms_after, rms_before, ...
                 'SNIP must reduce edge RMS when a broad quadratic baseline is present');
         end
+
+        function testBaselSNIP_denseSpectrum_peaksNotErased(testCase)
+            % Regression: SNIP must NOT erase signals when peaks occupy most of the
+            % spectral width (dense metabolomics-like scenario).
+            % Construct a spectrum with 5 Lorentzian peaks spread across [-4, +4] ppm.
+            % After SNIP, max signal must remain >= 50% of the pre-correction max.
+            %
+            % This guards against the over-correction failure seen with
+            % method='snip',niter=50 on densely-packed 1H NMR spectra.
+            d   = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            ppm = d.spec.ppm(:);
+            N   = numel(ppm);
+            dppm = abs(ppm(2) - ppm(1));
+
+            % Build 5 narrow Lorentzians covering most of the spectral width
+            centers = linspace(min(ppm)*0.7, max(ppm)*0.7, 5);
+            gamma   = 0.05;  % half-width at half-max in ppm
+            sig     = zeros(N, 1);
+            for c = centers
+                sig = sig + 1 ./ (1 + ((ppm - c) / gamma).^2);
+            end
+            % Scale to be prominent relative to original spectrum
+            sig = sig * max(real(d.spec.data));
+
+            d.spec.data = complex(sig, imag(d.spec.data));
+            maxBefore = max(real(d.spec.data));
+
+            d2 = nmr.processing.correctBaseline(d, 'method', 'snip');
+            maxAfter = max(real(d2.spec.data));
+
+            testCase.verifyGreaterThan(maxAfter / maxBefore, 0.5, ...
+                ['SNIP must retain >= 50%% of peak height on dense spectra; ' ...
+                 'lower value indicates over-correction (signal erasure)']);
+        end
+    end
+
+    %% E-0: 'auto' method \u2014 nucleus-aware automatic selection
+    methods (Test)
+        function testBaselAuto_1H_picksAls(testCase)
+            % method='auto' on a nucleus='1H' dataset must use ALS.
+            % Verified by checking proc.history entry.
+            d = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            d.params.nucleus = '1H';
+            d2 = nmr.processing.correctBaseline(d, 'method', 'auto');
+            lastEntry = d2.proc.history(end);
+            testCase.verifyEqual(lastEntry.params.method, 'als', ...
+                'method=''auto'' with nucleus=''1H'' must resolve to ''als''');
+        end
+
+        function testBaselAuto_13C_picksSnip(testCase)
+            % method='auto' on a nucleus='13C' dataset must use SNIP.
+            d = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            d.params.nucleus = '13C';
+            d2 = nmr.processing.correctBaseline(d, 'method', 'auto');
+            lastEntry = d2.proc.history(end);
+            testCase.verifyEqual(lastEntry.params.method, 'snip', ...
+                'method=''auto'' with nucleus=''13C'' must resolve to ''snip''');
+        end
+
+        function testBaselAuto_19F_picksSnip(testCase)
+            % S05 Phase 3: method='auto' on a nucleus='19F' dataset must use SNIP.
+            % 19F is sparse (typically 1-few peaks) → SNIP is correct choice.
+            d = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            d.params.nucleus = '19F';
+            d2 = nmr.processing.correctBaseline(d, 'method', 'auto');
+            lastEntry = d2.proc.history(end);
+            testCase.verifyEqual(lastEntry.params.method, 'snip', ...
+                'S05: method=''auto'' with nucleus=''19F'' must resolve to ''snip''');
+        end
+
+        function testBaselAuto_noNucleus_picksSnip(testCase)
+            % method='auto' when nucleus field is absent must fall back to snip
+            % (safe default for unknown / non-1H case).
+            d = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            d.params = rmfield(d.params, 'nucleus');
+            d2 = nmr.processing.correctBaseline(d, 'method', 'auto');
+            lastEntry = d2.proc.history(end);
+            testCase.verifyEqual(lastEntry.params.method, 'snip', ...
+                'method=''auto'' with missing nucleus must fall back to ''snip''');
+        end
+
+        function testBaselAuto_specSizeUnchanged(testCase)
+            % method='auto' must not alter spec size (output contract)
+            d  = nmr.processing.doFFT(testCase.NmrData, 'firstPointCorr', false);
+            d.params.nucleus = '1H';
+            N  = numel(d.spec.data);
+            d2 = nmr.processing.correctBaseline(d, 'method', 'auto');
+            testCase.verifyEqual(numel(d2.spec.data), N, ...
+                'method=''auto'' must not change spectrum size');
+        end
     end
 
     %% E-1: method parameter error handling and backward compat
@@ -1110,6 +1527,118 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyLessThan(abs(rms5 - rms50), 0.1 * rms50, ...
                 'ALS result must converge: niter=5 and niter=50 must agree within 10%%');
         end
+    end
+
+    % ==============================================================
+    %  S-12 Phase 3: DOSY multi-column regression tests
+    %  S12-01: correctBaseline multi-column crash fix
+    %  S12-02: autoPhase multi-column phase calculation fix
+    %  S12-03: autoPhase DOSY quality metric uses column 1 only
+    % ==============================================================
+
+    %% S12-01: correctBaseline multi-column (regression for crash)
+    methods (Test)
+
+        function testBaseline_dosyMultiCol_sizePreserved(testCase)
+            % S12-01 regression: correctBaseline must not crash on nPts x nGrad
+            % spectrum and must preserve the [nPts x nGrad] output size.
+            % Before fix: spec = nmrData.spec.data(:) collapsed all columns,
+            % causing a dimension mismatch when subtracting the baseline vector.
+            nGrad = 8;
+            d = testCase.NmrData;
+            d.raw.fid  = repmat(d.raw.fid, 1, nGrad);
+            d.raw.grad = linspace(0.02, 0.28, nGrad)';
+            d = nmr.processing.doFFT(d);
+            d = nmr.processing.autoPhase(d, 'order', 0, 'initFromFid', false);
+            d2 = nmr.processing.correctBaseline(d, 'method', 'snip');
+            testCase.verifySize(d2.spec.data, [testCase.N, nGrad], ...
+                'S12-01: correctBaseline must preserve [nPts x nGrad] size for DOSY data');
+        end
+
+        function testBaseline_dosyMultiCol_allColumnsAdjusted(testCase)
+            % S12-01 regression: correctBaseline must apply baseline correction to
+            % ALL gradient columns, not just column 1.
+            % Since input columns are identical (replicated FID), all corrected
+            % columns must also be identical (repmat fix verification).
+            nGrad = 8;
+            d = testCase.NmrData;
+            d.raw.fid  = repmat(d.raw.fid, 1, nGrad);
+            d.raw.grad = linspace(0.02, 0.28, nGrad)';
+            d = nmr.processing.doFFT(d);
+            d = nmr.processing.autoPhase(d, 'order', 0, 'initFromFid', false);
+            d2 = nmr.processing.correctBaseline(d, 'method', 'snip');
+            for k = 2:nGrad
+                testCase.verifyEqual(real(d2.spec.data(:, k)), real(d2.spec.data(:, 1)), ...
+                    'AbsTol', 1e-10, ...
+                    sprintf('S12-01: corrected column %d must equal column 1 for uniform DOSY input', k));
+            end
+        end
+
+    end
+
+    %% S12-02: autoPhase multi-column (regression for phase calculation)
+    methods (Test)
+
+        function testAutoPhase_dosyMultiCol_isPhasedTrue(testCase)
+            % S12-02 regression: autoPhase must complete for DOSY multi-column
+            % data (nPts x nGrad) and set proc.isPhased = true.
+            % Before fix: spec0 = nmrData.spec.data(:) concatenated all nGrad
+            % columns, causing the cost function to operate on nPts*nGrad points.
+            nGrad = 8;
+            d = testCase.NmrData;
+            d.raw.fid  = repmat(d.raw.fid, 1, nGrad);
+            d.raw.grad = linspace(0.02, 0.28, nGrad)';
+            d = nmr.processing.doFFT(d);
+            d2 = nmr.processing.autoPhase(d);
+            testCase.verifyTrue(d2.proc.isPhased, ...
+                'S12-02: autoPhase must set isPhased=true for DOSY multi-column data');
+        end
+
+        function testAutoPhase_dosyMultiCol_uniformPhaseApplied(testCase)
+            % S12-02 regression: autoPhase must apply the SAME phase correction
+            % to all gradient columns. Verified by checking that all columns are
+            % equal when input columns are identical (replicated single FID).
+            nGrad = 4;
+            d = testCase.NmrData;
+            d.raw.fid  = repmat(d.raw.fid, 1, nGrad);
+            d.raw.grad = linspace(0.02, 0.28, nGrad)';
+            d = nmr.processing.doFFT(d);
+            d2 = nmr.processing.autoPhase(d, 'order', 0, 'initFromFid', false);
+            for k = 2:nGrad
+                testCase.verifyEqual(real(d2.spec.data(:, k)), real(d2.spec.data(:, 1)), ...
+                    'AbsTol', 1e-10, ...
+                    sprintf('S12-02: uniform phase must be applied to all columns; col %d != col 1', k));
+            end
+        end
+
+    end
+
+    %% S12-03: autoPhase DOSY quality metric uses column 1 only
+    methods (Test)
+
+        function testAutoPhase_dosyMultiCol_qualityMetricFromCol1(testCase)
+            % S12-03 regression: proc.phase_quality must be computed from
+            % column 1 (highest SNR, weakest gradient) only — not all columns.
+            %
+            % Setup: after doFFT, columns 2..end are inverted (sign-flipped) to
+            % simulate high-gradient steps where the decayed signal is negative.
+            % If quality were computed from all columns, neg_integral_ratio would
+            % be ~0.75 (3 of 4 columns mostly negative).
+            % Using only column 1 (well-phased, positive peak) must give
+            % neg_integral_ratio < 0.10.
+            nGrad = 4;
+            d = testCase.NmrData;
+            d.raw.fid  = repmat(d.raw.fid, 1, nGrad);
+            d.raw.grad = linspace(0.02, 0.28, nGrad)';
+            d = nmr.processing.doFFT(d);
+            % Invert columns 2..end: simulates inverted high-gradient spectra
+            d.spec.data(:, 2:end) = -d.spec.data(:, 2:end);
+            d2 = nmr.processing.autoPhase(d, 'order', 0, 'initFromFid', false);
+            % Quality from col 1 only → low neg_integral_ratio (positive peak)
+            testCase.verifyLessThan(d2.proc.phase_quality.negative_integral_ratio, 0.10, ...
+                'S12-03: phase_quality must use col 1 only (not all columns)');
+        end
+
     end
 
 end

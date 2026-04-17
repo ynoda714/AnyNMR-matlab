@@ -43,6 +43,8 @@
 % Examples:
 %   nmrData = nmr.processing.validateQuant(nmrData, 'd1', 5.0, 't1max', 0.8);
 %   nmrData = nmr.processing.validateQuant(nmrData, 'Integrals', intMat, 'temp', 298.0);
+%
+% See also: nmr.processing.quantify
 
     % --- Precondition check ---
     if ~isfield(nmrData, 'quant')
@@ -117,13 +119,13 @@
     else
         ratio = d1 / t1;
         if ratio >= 7
-            messages{end+1} = sprintf('d1 = %.2f s >= 7xT1 (%.2f s): quantification condition [OK]', d1, t1);
+            messages{end+1} = sprintf('d1 = %.2f s >= 7xT1 (T1 = %.2f s): quantification condition [OK]', d1, t1);
             statusList{end+1} = 'safe';
         elseif ratio >= 5
             messages{end+1} = sprintf('d1 = %.2f s in [5xT1, 7xT1) (T1 = %.2f s): acceptable range [WARNING]', d1, t1);
             statusList{end+1} = 'warning';
         else
-            messages{end+1} = sprintf('d1 = %.2f s < 5xT1 (%.2f s): quantification error risk [CRITICAL]', d1, t1);
+            messages{end+1} = sprintf('d1 = %.2f s < 5xT1 (T1 = %.2f s): quantification error risk [CRITICAL]', d1, t1);
             statusList{end+1} = 'critical';
         end
     end

@@ -103,8 +103,25 @@ classdef TestLoadJeol < matlab.unittest.TestCase
         end
 
         function testRefPpmZero(testCase)
+            % Synthetic JDF has no context x_offset -> ref_ppm must be 0 (carrier-relative)
             d = nmr.io.loadJeol(testCase.JdfPath);
             testCase.verifyEqual(d.params.ref_ppm, 0);
+        end
+
+        function testRefPpmFromContextXOffset(testCase)
+            % CAL-01x: When context block contains x_offset, loadJeol sets
+            % ref_ppm = x_offset and carrier_relative = false (JEOL-FID-01).
+            xoff = -100;  % representative 19F value
+            jdfXoff = generateSyntheticJeol(testCase.SynthDir, ...
+                'bf', 376.171054, 'sw_hz', 75758, 'npComplex', 256, ...
+                'nucleus', '19F', ...
+                'frequencies', [11325], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'data_start', 4096, 'context_x_offset_ppm', xoff);
+            d = nmr.io.loadJeol(jdfXoff);
+            testCase.verifyEqual(d.params.ref_ppm, double(xoff), ...
+                'CAL-01x: ref_ppm must equal context x_offset value');
+            testCase.verifyFalse(d.info.carrier_relative, ...
+                'CAL-01x: carrier_relative must be false when x_offset is applied');
         end
 
         function testVendorIsJeol(testCase)
@@ -341,6 +358,277 @@ classdef TestLoadJeol < matlab.unittest.TestCase
             % 'D2O' is a real solvent → shim_delay_state fallback must NOT override it
             testCase.verifyEqual(d.params.solvent, 'D2O', ...
                 'Real solvent name must not be overridden by shim_delay_state');
+        end
+    end
+
+    %% --- S03-T1/T2/T3: binary header + first_point_corr_skip (Phase 3) ---
+    methods (Test)
+        function testFirstPointCorrSkipFlag(testCase)
+            % S03-T3: JEOL 1D must set first_point_corr_skip=true so that
+            % doFFT skips the standard t=0 first-point correction (which only
+            % applies to non-GRPDLY-corrected data).
+            d = nmr.io.loadJeol(testCase.JdfPath);
+            testCase.verifyTrue(d.proc.first_point_corr_skip, ...
+                'S03-T3: JEOL 1D data must set proc.first_point_corr_skip=true');
+        end
+
+        function testBinHdrNptsAndDataStartOverride(testCase)
+            % S03-T1/T2: Verify that binary header fields (bytes 176 and 1284)
+            % are used as authoritative npts and data_start for standard JDF files.
+            % generateSyntheticJeol data_start>0 mode embeds these fields.
+            rlDir = fullfile(testCase.SynthDir, 'binhdr_npts_ds');
+            mkdir(rlDir);
+            jdfRL = generateSyntheticJeol(rlDir, ...
+                'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 256, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'data_start', 2048);
+            d = nmr.io.loadJeol(jdfRL);
+            % npts from binary header must match the actual complex points
+            testCase.verifyEqual(d.params.npts, 256, ...
+                'S03-T1: npts must equal binary header data_points[0]');
+            testCase.verifySize(d.raw.fid, [256, 1], ...
+                'S03-T2: FID must have 256 rows when data_start is read from binary header');
+            % FID must be the expected sinusoidal signal (not garbage from wrong offset)
+            testCase.verifyGreaterThan(max(abs(d.raw.fid)), 0.1, ...
+                'S03-T2: FID read from correct data_start must contain valid signal');
+        end
+
+        function testBinHdrDataStartOffsetFidIntegrity(testCase)
+            % S03-T2: When data_start != filesize-npts*16, the binary header
+            % data_start value must be used; reading from the wrong offset would
+            % yield nearly-zero or NaN values (padding bytes interpreted as float64).
+            rlDir2 = fullfile(testCase.SynthDir, 'binhdr_offset_check');
+            mkdir(rlDir2);
+            npts_check = 128;
+            jdfRL2 = generateSyntheticJeol(rlDir2, ...
+                'bf', 500.0, 'sw_hz', 5000.0, 'npComplex', npts_check, ...
+                'frequencies', [200], 'amplitudes', [1.0], 'T2', [0.4], ...
+                'data_start', 4096);   % large padding: old formula would fail
+            d = nmr.io.loadJeol(jdfRL2);
+            testCase.verifyEqual(d.params.npts, npts_check);
+            % The first FID point should be the amplitude ~1.0 (damped sinusoid at t=0)
+            % JDF stores float64: amplitude at t=0 must be bit-exact (no quantisation).
+            testCase.verifyEqual(abs(d.raw.fid(1)), 1.0, 'AbsTol', 1e-10, ...
+                'S03-T2: FID(1) amplitude must equal 1.0 (float64 exact, correct data_start)');
+        end
+
+        function testContextBlockGrpdlyExtraction(testCase)
+            % S03-T3: When the JDF context block contains the pattern
+            %   r: NNN( MMM),g: GGG
+            % the g: value must be used as grpdly (not the DECIMATION_REG float64 value).
+            ctxDir = fullfile(testCase.SynthDir, 'ctx_grpdly');
+            mkdir(ctxDir);
+            jdfCtx = generateSyntheticJeol(ctxDir, ...
+                'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 256, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'grpdly',         7.5, ...   % DECIMATION_REG float value (X90 pulse µs)
+                'data_start',     2048, ...  % real layout needed for context block
+                'context_grpdly', 23);       % authoritative group delay from context block
+            d = nmr.io.loadJeol(jdfCtx);
+            % Context block g:23 must win over DECIMATION_REG float 7.5
+            testCase.verifyEqual(d.params.grpdly, 23, ...
+                'S03-T3: grpdly must come from context block g: field (not DECIMATION_REG float)');
+            testCase.verifyTrue(d.proc.grpdly_corrected, ...
+                'S03-T3: grpdly_corrected must be true when context grpdly > 0');
+        end
+
+        function testDecimationRateZeroUsesOnsetGrpdly(testCase)
+            % S03-T3b: When context block contains "decimation_rate = 0;" the
+            % r:NNN,g:GGG pattern (inactive filter params) must be IGNORED.
+            % Pass 0c onset detection should then estimate grpdly from the FID peak
+            % position. fid_onset_delay=25 shifts the FID peak to position 26, so the
+            % expected onset grpdly = 25 (max_k-1).
+            drDir = fullfile(testCase.SynthDir, 'dr_zero_onset');
+            mkdir(drDir);
+            jdfDR = generateSyntheticJeol(drDir, ...
+                'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 256, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
+                'grpdly',                    49, ...  % DECIMATION_REG (inactive, X90 µs)
+                'data_start',              4096, ...  % real layout for context + onset
+                'context_grpdly',            49, ...  % pulse program r:NNN,g:49 (inactive)
+                'context_decimation_rate',    0, ...  % explicitly off → Skip r:NNN,g:NNN
+                'fid_onset_delay',           25);     % FID peak at position 26
+            d = nmr.io.loadJeol(jdfDR);
+            % onset detection (Pass 0c) must produce grpdly = 25
+            testCase.verifyEqual(d.params.grpdly, 25, ...
+                'S03-T3b: decimation_rate=0 must skip pulse-prog g: field; onset grpdly must be used');
+            testCase.verifyTrue(d.proc.grpdly_corrected, ...
+                'S03-T3b: grpdly_corrected must be true after onset-based correction');
+        end
+    end
+
+    %% --- S05 Phase 3: 19F JEOL specific value tests ---
+    methods (Test)
+        function testNucleusNormalizationFluorineTo19F(testCase)
+            % S05-T1: JEOL stores nucleus as long-form 'Fluorine' in X_PRESCANS.
+            % normalizeJeolNucleus must convert 'Fluorine' -> '19F'.
+            % This is a regression test for the Phase 2 confirmed conversion path.
+            f19Dir = fullfile(testCase.SynthDir, 's05_fluorine_norm');
+            mkdir(f19Dir);
+            jdf19F = generateSyntheticJeol(f19Dir, ...
+                'bf',        376.171054, ...
+                'sw_hz',     75758.0, ...
+                'npComplex', 256, ...
+                'nucleus',   'Fluorine', ...
+                'frequencies', [-26287], 'amplitudes', [1.0], 'T2', [0.01]);
+            d = nmr.io.loadJeol(jdf19F);
+            testCase.verifyEqual(d.params.nucleus, '19F', ...
+                'S05-T1: JEOL long-form "Fluorine" must be normalized to "19F"');
+        end
+
+        function testFidConjugation_JeolFidO1_ImagSign(testCase)
+            % S05-T2 / JEOL-FID-01 regression: loadJeol must apply conj() to the raw FID.
+            % JEOL hardware stores FID with -sin imaginary convention; conj() corrects this.
+            %
+            % Verification: For a synthetic FID with positive frequency (f > 0),
+            % the stored imaginary part at t=dt is sin(2*pi*f*dt) > 0.
+            % After conj(), imag(d.raw.fid(2)) = -sin(2*pi*f*dt) < 0.
+            conjDir = fullfile(testCase.SynthDir, 's05_fid_conj');
+            mkdir(conjDir);
+            sw_hz = 20000.0;
+            f_pos = 3000.0;  % positive offset (Hz), sin(2*pi*3000/20000) > 0
+            jdfConj = generateSyntheticJeol(conjDir, ...
+                'bf',        376.171054, ...
+                'sw_hz',     sw_hz, ...
+                'npComplex', 256, ...
+                'nucleus',   '19F', ...
+                'frequencies', [f_pos], 'amplitudes', [1.0], 'T2', [0.02]);
+            d = nmr.io.loadJeol(jdfConj);
+            % At t = dt = 1/sw_hz, stored imag > 0, so after conj, imag < 0
+            testCase.verifyLessThan(imag(d.raw.fid(2)), 0, ...
+                'JEOL-FID-01: After loadJeol, imag(fid(2)) must be negative for f>0 (conj applied)');
+        end
+
+        function testBF_19F_368MHz(testCase)
+            % S05-T3: bf value test for 19F JDF (JEOL ECZ 400 MHz instrument).
+            % Verifies that the float64 bf value is recovered with machine precision.
+            bf19F = 376.171054;
+            bfDir = fullfile(testCase.SynthDir, 's05_bf_19f');
+            mkdir(bfDir);
+            jdf19Fbf = generateSyntheticJeol(bfDir, ...
+                'bf',        bf19F, ...
+                'sw_hz',     75758.0, ...
+                'npComplex', 256, ...
+                'nucleus',   '19F', ...
+                'frequencies', [-26287], 'amplitudes', [1.0], 'T2', [0.01]);
+            d = nmr.io.loadJeol(jdf19Fbf);
+            testCase.verifyEqual(d.params.bf, bf19F, 'AbsTol', 1e-9, ...
+                'S05-T3: bf for 19F (376.171054 MHz) must be recovered with float64 precision');
+        end
+    end
+
+    %% --- NUC-A: 13C nucleus normalization (NUC-A1/A2) ---
+    methods (Test)
+        function testNucleusNormalizationCarbon13To13C(testCase)
+            % NUC-A: JEOL chemserv stores nucleus as 'Carbon13' in X_PRESCANS.
+            % normalizeJeolNucleus must convert 'Carbon13' -> '13C'.
+            % Synthetic JDF with nucleus='Carbon13' must yield params.nucleus='13C'.
+            c13Dir = fullfile(testCase.SynthDir, 'nuc_a_carbon13_norm');
+            mkdir(c13Dir);
+            jdf13C = generateSyntheticJeol(c13Dir, ...
+                'bf',        100.525303, ...
+                'sw_hz',     25252.5253, ...
+                'npComplex', 256, ...
+                'nucleus',   'Carbon13', ...
+                'frequencies', [5000], 'amplitudes', [1.0], 'T2', [0.1]);
+            d = nmr.io.loadJeol(jdf13C);
+            testCase.verifyEqual(d.params.nucleus, '13C', ...
+                'NUC-A: JEOL long-form "Carbon13" must be normalized to "13C"');
+        end
+
+        function testNucleusNormalizationCarbonTo13C(testCase)
+            % NUC-A: JEOL Rutin-style JDF stores nucleus as 'Carbon'.
+            % normalizeJeolNucleus must also convert 'Carbon' -> '13C'.
+            cDir = fullfile(testCase.SynthDir, 'nuc_a_carbon_norm');
+            mkdir(cDir);
+            jdfC = generateSyntheticJeol(cDir, ...
+                'bf',        100.525303, ...
+                'sw_hz',     25252.5253, ...
+                'npComplex', 256, ...
+                'nucleus',   'Carbon', ...
+                'frequencies', [5000], 'amplitudes', [1.0], 'T2', [0.1]);
+            d = nmr.io.loadJeol(jdfC);
+            testCase.verifyEqual(d.params.nucleus, '13C', ...
+                'NUC-A: JEOL long-form "Carbon" must be normalized to "13C"');
+        end
+
+        function testNucleusNormalizationAlreadyStandard13C(testCase)
+            % NUC-A: Some JEOL JDFs store '13C' directly (already standard).
+            % normalizeJeolNucleus must return '13C' unchanged.
+            std13Dir = fullfile(testCase.SynthDir, 'nuc_a_13c_passthrough');
+            mkdir(std13Dir);
+            jdfStd = generateSyntheticJeol(std13Dir, ...
+                'bf',        100.525303, ...
+                'sw_hz',     25252.5253, ...
+                'npComplex', 256, ...
+                'nucleus',   '13C', ...
+                'frequencies', [5000], 'amplitudes', [1.0], 'T2', [0.1]);
+            d = nmr.io.loadJeol(jdfStd);
+            testCase.verifyEqual(d.params.nucleus, '13C', ...
+                'NUC-A: Already-standard "13C" must pass through normalizeJeolNucleus unchanged');
+        end
+
+        function testJeol13C_BF_and_SW_ValueMatch(testCase)
+            % NUC-A Phase 1: bf and sw_hz for 13C JDF must match nmrglue.
+            % Reference (nmrglue 0.12-dev on CCS_0037):
+            %   x_freq  = 100.525303 MHz  (bf)
+            %   x_sweep_clipped = 25252.5253 Hz  (sw_hz)
+            % Verified 2026-04-08 (batch run: 20260408_065626, CCS_0037).
+            c13ValDir = fullfile(testCase.SynthDir, 'nuc_a_13c_val');
+            mkdir(c13ValDir);
+            jdf13CVal = generateSyntheticJeol(c13ValDir, ...
+                'bf',        100.525303, ...
+                'sw_hz',     25252.5253, ...
+                'npComplex', 256, ...
+                'nucleus',   'Carbon13', ...
+                'frequencies', [5000], 'amplitudes', [1.0], 'T2', [0.1]);
+            d = nmr.io.loadJeol(jdf13CVal);
+            testCase.verifyEqual(d.params.bf,    100.525303, 'AbsTol', 1e-6, ...
+                'NUC-A: bf for 13C (100.525303 MHz) must match nmrglue reference');
+            testCase.verifyEqual(d.params.sw_hz, 25252.5253, 'AbsTol', 1e-3, ...
+                'NUC-A: sw_hz for 13C (25252.5253 Hz) must match nmrglue reference');
+        end
+    end
+
+    %% --- NUC-A9: X_PRESCANS 8-byte truncation normalization ---
+    % JEOL Delta stores nucleus names in the 8-byte X_PRESCANS value field.
+    % Names longer than 8 chars are silently truncated by the JEOL firmware:
+    %   'Phosphorus' (10 chars) -> 'Phosphor'  (discovered by chemserv JDF scan, NUC-A9 2026-04-08)
+    %   'Deuterium'  (9 chars)  -> 'Deuteriu'
+    % normalizeJeolNucleus must correctly map these truncated forms.
+    methods (Test)
+        function testNucleusNormalizationPhosphorTo31P(testCase)
+            % NUC-A9: JEOL chemserv ³¹P JDF stores nucleus as 'Phosphor' in X_PRESCANS
+            % (8-byte truncation of 'Phosphorus', 10 chars → 8 chars).
+            % normalizeJeolNucleus must convert 'Phosphor' -> '31P'.
+            % Verified by binary scan of 373 chemserv ³¹P JDF files (2026-04-08).
+            pDir = fullfile(testCase.SynthDir, 'nuc_a9_phosphor_norm');
+            mkdir(pDir);
+            jdfP = generateSyntheticJeol(pDir, ...
+                'bf',        161.9, ...
+                'sw_hz',     65000.0, ...
+                'npComplex', 256, ...
+                'nucleus',   'Phosphor', ...
+                'frequencies', [0], 'amplitudes', [1.0], 'T2', [0.05]);
+            d = nmr.io.loadJeol(jdfP);
+            testCase.verifyEqual(d.params.nucleus, '31P', ...
+                'NUC-A9: JDF 8-byte truncated "Phosphor" must be normalized to "31P"');
+        end
+
+        function testNucleusNormalizationDeuteriuTo2H(testCase)
+            % NUC-A9: 'Deuterium' (9 chars) truncated to 'Deuteriu' in JDF X_PRESCANS.
+            % normalizeJeolNucleus must convert 'Deuteriu' -> '2H'.
+            dDir = fullfile(testCase.SynthDir, 'nuc_a9_deuteriu_norm');
+            mkdir(dDir);
+            jdfD = generateSyntheticJeol(dDir, ...
+                'bf',        61.4, ...
+                'sw_hz',     15000.0, ...
+                'npComplex', 256, ...
+                'nucleus',   'Deuteriu', ...
+                'frequencies', [0], 'amplitudes', [1.0], 'T2', [0.05]);
+            d = nmr.io.loadJeol(jdfD);
+            testCase.verifyEqual(d.params.nucleus, '2H', ...
+                'NUC-A9: JDF 8-byte truncated "Deuteriu" must be normalized to "2H"');
         end
     end
 end

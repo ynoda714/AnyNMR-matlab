@@ -152,4 +152,96 @@ classdef TestLoadVarian2D < matlab.unittest.TestCase
             testCase.verifyEqual(d.params.fnmode_f1, 'QF');
         end
     end
+
+    %% --- 15N heteronuclear detection ---
+    methods (Test)
+        function test15NF1Detection(testCase)
+            % Verify that dn2='N15' + dfrq2/sfrq in 15N gyromagnetic range
+            % (~0.1013) correctly sets nucleus_f1='15N' and bf_f1=dfrq2.
+            % This exercises the is15N_f1 branch added in NUC-3 (loadVarian.m).
+            tmpDir = string(tempname);
+            mkdir(tmpDir);
+            testCase.addTeardown(@() rmdir(tmpDir, 's'));
+
+            p = generateSyntheticVarian2D(tmpDir, ...
+                sfrq=800.0, sw=8000.0, npF2=64, ...
+                sw1=2400.0, ni=8, phaseMode=2, ...
+                nucleus1="H1", nucleus2="C13", ...   % dn='C13' (broadband decoupler)
+                dn2="N15", dfrq2=81.05, ...           % dfrq2/sfrq = 0.1013 -> 15N range
+                seqfil="gNhsqc");
+
+            d = nmr.io.loadVarian(p);
+
+            testCase.verifyEqual(d.params.nucleus_f1, '15N', ...
+                '15N should be detected from dn2+dfrq2 gyromagnetic ratio');
+            testCase.verifyEqual(d.params.bf_f1, 81.05, 'AbsTol', 0.01, ...
+                'bf_f1 must come from dfrq2 for 15N indirect channel');
+        end
+
+        function test15NNotFalsePositive(testCase)
+            % 13C channel (dn='C13', dfrq=150.9 at 600 MHz, ratio ≈ 0.25)
+            % must NOT trigger 15N detection; nucleus_f1 falls back to dn='C13'.
+            tmpDir = string(tempname);
+            mkdir(tmpDir);
+            testCase.addTeardown(@() rmdir(tmpDir, 's'));
+
+            p = generateSyntheticVarian2D(tmpDir, ...
+                sfrq=600.0, sw=6000.0, npF2=64, ...
+                sw1=3000.0, ni=8, phaseMode=2, ...
+                nucleus1="H1", nucleus2="C13", dfrq=150.9);
+
+            d = nmr.io.loadVarian(p);
+
+            testCase.verifyEqual(d.params.nucleus_f1, '13C', ...
+                '13C should be assigned via dn/dfrq when ratio is outside 15N range');
+            testCase.verifyEqual(d.params.bf_f1, 150.9, 'AbsTol', 0.1, ...
+                'bf_f1 must come from dfrq for 13C channel');
+        end
+    end
+
+    %% --- ref_ppm_f1 value tests (Bug S06-01) ---
+    methods (Test)
+        function testRefPpmF1_WithReffrq1(testCase)
+            % Bug S06-01: ref_ppm_f1 must be computed from reffrq1 (not 0).
+            % Simulates Varian heteronuclear HSQC with reffrq1 close to dfrq.
+            % Expected: ref_ppm_f1 = (dfrq - reffrq1) / dfrq * 1e6
+            % Example: dfrq=125.691, reffrq1=125.681 -> ~75 ppm (Adenosine 13C ref)
+            tmpDir = string(tempname);
+            mkdir(tmpDir);
+            testCase.addTeardown(@() rmdir(tmpDir, 's'));
+
+            dfrqVal    = 125.691;
+            reffrq1Val = 125.681;   % slightly below dfrq → positive ref_ppm_f1
+            expectedRefPpm = (dfrqVal - reffrq1Val) / dfrqVal * 1e6;  % ~79.6 ppm
+
+            p = generateSyntheticVarian2D(tmpDir, ...
+                sfrq=500.0, sw=6000.0, npF2=64, ...
+                sw1=21000.0, ni=16, phaseMode=2, ...
+                nucleus1="H1", nucleus2="C13", ...
+                dfrq=dfrqVal, reffrq1=reffrq1Val, ...
+                seqfil="gHSQC");
+
+            d = nmr.io.loadVarian(p);
+
+            testCase.verifyEqual(d.params.ref_ppm_f1, expectedRefPpm, 'AbsTol', 0.001, ...
+                'ref_ppm_f1 must be computed from reffrq1 (Bug S06-01 regression)');
+        end
+
+        function testRefPpmF1_DefaultZeroWithoutReffrq1(testCase)
+            % When reffrq1 is absent in procpar, ref_ppm_f1 must fall back to 0.
+            % (existing behaviour – guard against regression)
+            tmpDir = string(tempname);
+            mkdir(tmpDir);
+            testCase.addTeardown(@() rmdir(tmpDir, 's'));
+
+            p = generateSyntheticVarian2D(tmpDir, ...
+                sfrq=600.0, sw=6000.0, npF2=64, ...
+                sw1=6000.0, ni=8, phaseMode=2);   % no reffrq1 option
+
+            d = nmr.io.loadVarian(p);
+
+            testCase.verifyEqual(d.params.ref_ppm_f1, 0, 'AbsTol', 1e-10, ...
+                'ref_ppm_f1 must be 0 when reffrq1 absent');
+        end
+    end
 end

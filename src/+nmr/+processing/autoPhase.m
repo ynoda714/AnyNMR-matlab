@@ -34,6 +34,9 @@
 %   - Uses fminsearch (Nelder-Mead) for optimization
 %   - Calls correctPhase with the optimized parameters after convergence
 %   - History entry is recorded as 'autoPhase' (not 'correctPhase')
+%
+% See also: nmr.processing.correctPhase, nmr.processing.autoPhaseF1,
+%           nmr.processing.applyPreset
 
     if ~nmrData.proc.isFT
         error('nmr:processing:autoPhase:notFT', ...
@@ -60,16 +63,53 @@
     if isempty(ph0_init)
         if p.Results.initFromFid && isfield(nmrData, 'raw') && ...
                 isfield(nmrData.raw, 'fid') && ~isempty(nmrData.raw.fid)
-            ph0_init = -angle(nmrData.raw.fid(1)) * (180 / pi);
-            nmr.util.log.info('autoPhase: ph0_init estimated from FID(1) = %.2fdeg', ph0_init);
+            fid1D    = nmrData.raw.fid(:, 1);   % first column (1D or F2 of 2D)
+            fid1_amp = abs(fid1D(1));
+            fid_max  = max(abs(fid1D));
+            if fid_max > 0 && fid1_amp / fid_max < (1/20)
+                % FID(1) amplitude < 5% of peak FID amplitude: phase angle of FID(1)
+                % is unreliable (dominated by noise or GRPDLY offset). Fall back to
+                % ph0_init = 0 to avoid steering the optimizer into a bad local minimum
+                % (S01-T5). Observed in water-suppressed Bruker experiments where
+                % decayed or near-zero FID(1) caused ph1 ≈ -900° misconvergence.
+                ph0_init = 0;
+                nmr.util.log.warn( ...
+                    'autoPhase: FID(1) amp=%.3g < FID max/20=%.3g; ph0_init fallback to 0deg (S01-T5)', ...
+                    fid1_amp, fid_max / 20);
+            else
+                ph0_init = -angle(fid1D(1)) * (180 / pi);
+                nmr.util.log.info('autoPhase: ph0_init estimated from FID(1) = %.2fdeg', ph0_init);
+            end
         else
             ph0_init = 0;
         end
     end
 
-    % Snapshot of unphased spectrum for the objective function
-    spec0 = nmrData.spec.data(:);  % column vector
+    % Snapshot of unphased spectrum for the objective function.
+    % For multi-column data (e.g. DOSY: nPts x nGrad), use column 1 only.
+    % Column 1 corresponds to the weakest gradient step (highest SNR), which
+    % provides the best signal for phase optimization.  The resulting ph0/ph1
+    % is then applied identically to all columns by correctPhase.
+    isMultiCol = size(nmrData.spec.data, 2) > 1;
+    if isMultiCol
+        spec0 = nmrData.spec.data(:, 1);  % representative: highest SNR column
+    else
+        spec0 = nmrData.spec.data(:);
+    end
     N     = numel(spec0);
+
+    % Penalty selector (captured by phaseCost closure):
+    %   nir_penalty  -- use relative negative-integral ratio abs(sum(neg))/sum(abs(s))
+    %     → correct for JEOL data where firstPointCorr is SKIPPED (grpdly shift means
+    %       FID(1) is NOT the t=0 sample; applying FID(1)/2 correction would introduce
+    %       a flat -0.5 DC offset that makes |sum(neg^2)/N| unreliable).
+    %   sum_neg2_penalty -- original sum(min(s,0)^2)/N
+    %     → correct for Bruker/Varian/Synthetic where firstPointCorr IS applied; the
+    %       -peak/2/N DC contribution is tiny and the large-amplitude inverted peaks
+    %       are correctly penalised by their squared amplitude.
+    use_nir_penalty = isfield(nmrData, 'proc') && ...
+                      isfield(nmrData.proc, 'first_point_corr_skip') && ...
+                      nmrData.proc.first_point_corr_skip;
 
     % --- Build ph0 candidate seeds for multi-start ---
     if nStart == 1
@@ -129,13 +169,20 @@
     nmrData.proc.history(end).params    = struct( ...
         'ph0', ph0_opt, 'ph1', ph1_opt, 'pivot', 0.5, ...
         'order', order, 'exitflag', exitflag, ...
-        'method', method, 'nStart', nStart);
+        'method', method, 'nStart', nStart, 'penalty', lambda);
 
     nmr.util.log.info('autoPhase: ph0=%.2fdeg, ph1=%.2fdeg (exitflag=%d, method=%s)', ...
         ph0_opt, ph1_opt, exitflag, method);
 
     % --- B-1: Compute phase quality metrics (ADR-013) ---
-    sPhased = real(nmrData.spec.data(:));
+    % For multi-column data (DOSY), use column 1 for quality metrics.
+    % Using all columns would inflate neg_integral_ratio because later gradient
+    % steps have near-noise-level signals with ~50% negative values.
+    if isMultiCol
+        sPhased = real(nmrData.spec.data(:, 1));
+    else
+        sPhased = real(nmrData.spec.data(:));
+    end
     Np = numel(sPhased);
 
     neg_mask              = sPhased < 0;
@@ -158,10 +205,33 @@
         'negative_integral_ratio', neg_integral_ratio, ...
         'largest_negative_peak',   largest_neg_peak);
 
-    if neg_integral_ratio > 0.10
+    % Nucleus-aware warning threshold for neg_integral_ratio:
+    %   1H (standard):  0.10  -- dense spectrum, well-determined baseline
+    %   1H (DOSY):      0.50  -- DOSY spectral window is sparse (typically < 5%
+    %                            signal points); the noise floor before baseline
+    %                            correction is slightly negative, making the
+    %                            neg_integral_ratio artificially high even when
+    %                            phasing is correct (S-12 measured 0.305 on a
+    %                            physically valid DOSY acquisition).
+    %   sparse (13C/19F/31P): 0.60 -- low-SNR spectra with noise-dominant baselines
+    nir_thresh = 0.10;
+    nuc_str = '';
+    if isfield(nmrData, 'params') && isfield(nmrData.params, 'nucleus')
+        nuc_str = lower(strrep(char(nmrData.params.nucleus), ' ', ''));
+    end
+    % Detect DOSY: multi-column spec.data with non-empty raw.grad
+    is_dosy = isMultiCol && isfield(nmrData, 'raw') && isfield(nmrData.raw, 'grad') ...
+              && ~isempty(nmrData.raw.grad);
+    if is_dosy
+        nir_thresh = 0.50;   % relaxed: DOSY noise floor effect (S-12)
+    elseif ~strcmp(nuc_str, '1h')
+        nir_thresh = 0.60;
+    end
+
+    if neg_integral_ratio > nir_thresh
         nmr.util.log.warn( ...
-            'autoPhase: negative_integral_ratio=%.3f > 0.10 -- phase correction may be suboptimal', ...
-            neg_integral_ratio);
+            'autoPhase: negative_integral_ratio=%.3f > %.2f (nucleus=%s) -- phase correction may be suboptimal', ...
+            neg_integral_ratio, nir_thresh, nuc_str);
     end
     nmr.util.log.info( ...
         'autoPhase: phase_quality: neg_frac=%.3f  neg_int_ratio=%.3f  largest_neg=%.3f', ...
@@ -198,8 +268,29 @@
         p_n(p_n <= 0) = eps;          % guard against log(0)
         H             = -sum(p_n .* log(p_n));
 
-        % Penalty for negative signal (breaks 0deg/180deg degeneracy in 'abs' mode)
-        neg_penalty = sum(min(s, 0).^2) / N;
+        % Penalty for negative signal.
+        % Two strategies depending on whether firstPointCorr was skipped:
+        %
+        % nir (JEOL / firstPointCorr=false):
+        %   neg_penalty = abs(sum(neg)) / sum(abs(s))  in [0,1]
+        %   Correctly ranks few-large-negatives vs many-small-negatives,
+        %   avoids the local minimum where inverted broad baseline looks "good"
+        %   in sum(neg^2) metric.  Invariant to overall amplitude scaling.
+        %
+        % sum_neg2 (Bruker/Varian/Synthetic + firstPointCorr=true):
+        %   neg_penalty = sum(min(s,0)^2) / N
+        %   Correct when firstPointCorr is applied: the -FID(1)/(2N) DC shift
+        %   is small, so inverted signal peaks dominate via their large amplitude.
+        if use_nir_penalty
+            s_abs_tot = sum(abs(s));
+            if s_abs_tot > eps
+                neg_penalty = abs(sum(min(s, 0))) / s_abs_tot;
+            else
+                neg_penalty = 0;
+            end
+        else
+            neg_penalty = sum(min(s, 0).^2) / N;
+        end
 
         cost = H + lambda * neg_penalty;
     end

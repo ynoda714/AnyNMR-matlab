@@ -445,6 +445,65 @@ classdef TestBuildFeatureMatrix < matlab.unittest.TestCase
     end
 
     % ============================================================
+    %  S-11 Phase 3: 追加テスト (ExcludeRegions+PQN / スケール / BinWidth)
+    % ============================================================
+    methods (Test)
+
+        function testBFM_excludeRegionPQN_noZeroDivision(testCase)
+            % ExcludeRegions=[0.4 0.6] + Normalize='pqn' の組み合わせ:
+            % 除外ゼロビンが PQN 参照計算に混入しないことを確認する (S-11 水抑制 [4.2 5.2] の模擬)
+            % 正常終了し、除外外の有意ビンが有限値を持てば OK
+            arr = [testCase.D1, testCase.D2];  % ピーク 0.5 ppm × 2 サンプル
+            T = nmr.ml.buildFeatureMatrix(arr, ...
+                'PpmRange', [0 2], 'BinWidth', 0.05, ...
+                'ExcludeRegions', [0.4 0.6], ...
+                'Normalize', 'pqn', 'IncludeMeta', false);
+            row1 = T{1,:};
+            % 除外ビン以外に有限値が存在する (NaN/Inf がない)
+            testCase.verifyTrue(all(isfinite(row1)), ...
+                'PQN + ExcludeRegions で NaN/Inf が発生しました');
+        end
+
+        function testBFM_excludeRegionPQN_outsideBins_scaled(testCase)
+            % D1 と D1b (2 倍強度) を ExcludeRegions 外領域で PQN すると両行が近似する
+            % ピーク 0.5 ppm を除外 → 除外外は相対的に変化なし → PQN スケールが適切
+            % ※ ピーク自体が除外されるため、残余ビンはノイズ床のみ。
+            %   ここでは「エラーが出ない」「有限値」のみ確認する。
+            d1b = testCase.D1;
+            d1b.spec.data = 2 * testCase.D1.spec.data;
+            arr = [testCase.D1, d1b];
+            T = nmr.ml.buildFeatureMatrix(arr, ...
+                'PpmRange', [0 2], 'BinWidth', 0.05, ...
+                'ExcludeRegions', [0.4 0.6], ...
+                'Normalize', 'pqn', 'IncludeMeta', false);
+            testCase.verifyTrue(all(isfinite(T{1,:})));
+            testCase.verifyTrue(all(isfinite(T{2,:})));
+        end
+
+        function testBFM_10samples_rowCount(testCase)
+            % 10 サンプル → 10 行 (S-11 Phase 2 で 10 samples × 501 bins を確認した規模)
+            arr = repmat(testCase.D1, 1, 10);
+            T = nmr.ml.buildFeatureMatrix(arr, ...
+                'PpmRange', [0 5], 'BinWidth', 0.05, ...
+                'Normalize', 'none', 'IncludeMeta', false);
+            testCase.verifyEqual(height(T), 10, '10 サンプルで 10 行になりません');
+        end
+
+        function testBFM_binWidth_04_concreteCount(testCase)
+            % BinWidth=0.04, PpmRange=[0,20] → round(20/0.04)=500 ビン
+            % S-11 では sw≈20 ppm, BinWidth=0.04 で 501 ビン (端数処理による)
+            T = nmr.ml.buildFeatureMatrix(testCase.D1, ...
+                'PpmRange', [0 20], 'BinWidth', 0.04, ...
+                'Normalize', 'none', 'IncludeMeta', false);
+            expectedBins = max(1, round(20 / 0.04));  % = 500
+            testCase.verifyEqual(width(T), expectedBins, ...
+                sprintf('BinWidth=0.04/PpmRange=[0,20] → 期待ビン数 %d, 実際 %d', ...
+                expectedBins, width(T)));
+        end
+
+    end
+
+    % ============================================================
     %  PpmRange オプション
     % ============================================================
     methods (Test)

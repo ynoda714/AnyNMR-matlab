@@ -1,8 +1,8 @@
 {
   "scan_params": {
     "min_id": 1,
-    "max_id": 50,
-    "nucleus": "13C",
+    "max_id": 3000,
+    "nucleus": "31P",
     "instrument": null,
     "dry_run": true,
     "download": false,

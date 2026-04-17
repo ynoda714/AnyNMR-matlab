@@ -8,6 +8,7 @@
 %   nmrData = nmr.processing.correctBaseline(nmrData, 'method', 'als');
 %   nmrData = nmr.processing.correctBaseline(nmrData, 'method', 'als', 'lambda', 1e5, 'niter', 15);
 %   nmrData = nmr.processing.correctBaseline(nmrData, 'method', 'snip', 'niter', 50);
+%   nmrData = nmr.processing.correctBaseline(nmrData, 'method', 'auto');   % nucleus-aware auto-select
 %
 % Method 'poly' Options (default, backward-compatible):
 %   'degree'     (integer >= 0, default 2) - polynomial degree
@@ -18,9 +19,19 @@
 %                Fraction of max |real(spec)| below which a point is
 %                considered baseline (used only when 'regions' is not given).
 %
+% Method 'auto':
+%   Selects the method automatically based on nmrData.params.nucleus:
+%     nucleus='1H'   -> 'als'   (ALS — robust for dense 1H spectra)
+%     all others     -> 'snip'  (SNIP — reliable for sparse 13C/19F/31P)
+%   Use this when you do not know the best method for your data type.
+%   All method-specific options (lambda, p_asym, niter) still apply.
+%
 % Method 'als' Options (Eilers & Boelens 2005, Anal. Chem.):
 %   'lambda'     (scalar > 0, default 1e6)      - smoothness (larger = smoother)
 %   'p_asym'     (scalar in (0,1), default 0.01) - asymmetry (smaller = lower envelope)
+%                NOTE: p_asym=0.01 assumes all peaks are POSITIVE (absorption-mode).
+%                Use 'poly' or 'snip' for spectra with inverted peaks
+%                (e.g. DEPT, difference spectra, edited HSQC).
 %   'niter'      (integer >= 1, default 10)      - weight update iterations
 %
 % Method 'snip' Options (Ryan et al. 1988, Nucl. Instr. Meth.):
@@ -33,6 +44,8 @@
 %   - 'regions' is used as quality-evaluation mask for all methods;
 %     for 'poly' it also selects the fitting points
 %   - 'poly': skipped with a warning when too few baseline points are found
+%
+% See also: nmr.processing.pickPeaks, nmr.processing.applyPreset
 
     if ~nmrData.proc.isFT
         error('nmr:processing:correctBaseline:notFT', ...
@@ -40,6 +53,7 @@
     end
 
     p = inputParser;
+    % NOTE: validation allows 'auto' — resolved to concrete method below
     addParameter(p, 'method',    'poly', @(x) ischar(x) || isstring(x));
     addParameter(p, 'degree',    2,   @(x) isnumeric(x) && x >= 0 && x == round(x));
     addParameter(p, 'regions',   [],  @(x) isempty(x) || ...
@@ -57,8 +71,31 @@
     p_asym    = p.Results.p_asym;
     niter     = p.Results.niter;
 
+    %% Resolve 'auto' to a concrete method based on nucleus
+    if strcmp(method, 'auto')
+        nuc = '';
+        if isfield(nmrData, 'params') && isfield(nmrData.params, 'nucleus')
+            nuc = lower(strrep(char(nmrData.params.nucleus), ' ', ''));
+        end
+        if strcmp(nuc, '1h')
+            method = 'als';
+        else
+            method = 'snip';
+        end
+        nmr.util.log.info('correctBaseline: ''auto'' selected ''%s'' (nucleus=''%s'')', method, nuc);
+    end
+
     ppm  = nmrData.spec.ppm(:);
-    spec = nmrData.spec.data(:);
+    % For multi-column data (e.g. DOSY arrays: nPts x nGrad), estimate the
+    % baseline from column 1 (highest SNR: weakest gradient) and apply the
+    % same baseline to all gradient steps.  A single baseline vector is
+    % physically correct because the hardware DC offset is gradient-independent.
+    isMultiCol = size(nmrData.spec.data, 2) > 1;
+    if isMultiCol
+        spec = nmrData.spec.data(:, 1);   % representative column
+    else
+        spec = nmrData.spec.data(:);
+    end
     N    = numel(ppm);
 
     %% Build baseline reference mask (quality evaluation + 'poly' fitting points)
@@ -106,15 +143,25 @@
 
         otherwise
             error('nmr:processing:correctBaseline:unknownMethod', ...
-                'Unknown method ''%s''. Use ''poly'', ''als'', or ''snip''.', method);
+                'Unknown method ''%s''. Use ''poly'', ''als'', ''snip'', or ''auto''.', method);
     end
 
-    % Subtracting a real vector from a complex vector affects only the real part
-    nmrData.spec.data = nmrData.spec.data - baseline;
+    % Subtracting a real vector from a complex vector affects only the real part.
+    % For multi-column data (DOSY), apply the same baseline to every column.
+    if isMultiCol
+        nmrData.spec.data = nmrData.spec.data - repmat(baseline, 1, size(nmrData.spec.data, 2));
+    else
+        nmrData.spec.data = nmrData.spec.data - baseline;
+    end
 
     %% B-2: Compute baseline quality metrics (ADR-013)
-    % Evaluate residual on the baseline reference region after subtraction
-    specAfter = real(nmrData.spec.data(:));
+    % Evaluate residual on the baseline reference region after subtraction.
+    % For multi-column data, use column 1 (same column used for estimation).
+    if isMultiCol
+        specAfter = real(nmrData.spec.data(:, 1));
+    else
+        specAfter = real(nmrData.spec.data(:));
+    end
     if nBL > 0
         residuals = specAfter(isBaseline);
         res_mean  = mean(residuals);
@@ -139,10 +186,24 @@
         'residual_std',  res_std, ...
         'offset_ratio',  offset_ratio);
 
-    if offset_ratio >= 1.0
+    % Nucleus-aware warning threshold for offset_ratio:
+    %   1H:     1.0  -- dense baseline reference regions; noise estimate is reliable
+    %   sparse (13C/19F/31P/others): 3.0 -- broad, sparse baseline with few signal
+    %     points makes noise estimation less reliable; S-04 measured 2.13 on a
+    %     physically valid 13C acquisition (not a baseline correction failure).
+    offset_thresh = 1.0;
+    nuc_str_bl = '';
+    if isfield(nmrData, 'params') && isfield(nmrData.params, 'nucleus')
+        nuc_str_bl = lower(strrep(char(nmrData.params.nucleus), ' ', ''));
+    end
+    if ~strcmp(nuc_str_bl, '1h')
+        offset_thresh = 3.0;
+    end
+
+    if offset_ratio >= offset_thresh
         nmr.util.log.warn( ...
-            'correctBaseline: offset_ratio=%.2f >= 1.0 -- residual baseline offset detected', ...
-            offset_ratio);
+            'correctBaseline: offset_ratio=%.2f >= %.1f (nucleus=%s) -- residual baseline offset detected', ...
+            offset_ratio, offset_thresh, nuc_str_bl);
     end
     nmr.util.log.info( ...
         'correctBaseline: method=%s  baseline_quality: res_mean=%.4g  res_std=%.4g  offset_ratio=%.3f', ...
@@ -184,7 +245,9 @@ end
 function z = computeALS_(y, lambda, p, niter)
 % ALS baseline estimation via weighted penalised least squares.
 % y     : real spectrum (column vector, length N)
-% lambda: smoothness parameter (>0; larger => smoother baseline)
+% lambda: smoothness parameter (>0; larger => smoother baseline).
+%         Scale-invariant: internally normalised to max(|y|)=1 so the
+%         same lambda works regardless of spectrum amplitude.
 % p     : asymmetry parameter in (0,1); smaller => follows lower envelope
 % niter : number of weight-update iterations (5-20 typically sufficient)
 %
@@ -195,20 +258,37 @@ function z = computeALS_(y, lambda, p, niter)
 % 1e-6 (convergence tolerance), saving computation for large spectra.
     N = numel(y);
     y = y(:);
+
+    % ---- Scale-normalisation ------------------------------------------
+    % The optimisation mixes a data-fidelity term (scale ~ max|y|^2 * N)
+    % and a smoothness term (scale ~ lambda).  Without normalisation the
+    % two terms become unbalanced for large spectrum amplitudes (e.g. real
+    % NMR data at O(1e7–1e9) vs synthetic tests at O(1)), causing the
+    % baseline to track the signal rather than stay near the noise floor.
+    % Normalising to unit peak amplitude makes lambda scale-invariant.
+    scale = max(abs(y));
+    if scale == 0
+        z = zeros(N, 1);
+        return;
+    end
+    y_n = y / scale;
+    % -------------------------------------------------------------------
+
     D = diff(speye(N), 2);   % (N-2) x N second-difference operator
     w = ones(N, 1);
-    z = y;
+    z_n = y_n;
     for k = 1:niter  %#ok<FXUP>
         W     = spdiags(w, 0, N, N);
-        z_new = (W + lambda * (D' * D)) \ (W * y);
+        z_new = (W + lambda * (D' * D)) \ (W * y_n);
         % Convergence check: stop early when relative change is negligible
-        if norm(z_new - z) < 1e-6 * (norm(z_new) + 1e-15)
-            z = z_new;
+        if norm(z_new - z_n) < 1e-6 * (norm(z_new) + 1e-15)
+            z_n = z_new;
             break;
         end
-        z = z_new;
-        w = p * double(y > z) + (1 - p) * double(y <= z);
+        z_n = z_new;
+        w = p * double(y_n > z_n) + (1 - p) * double(y_n <= z_n);
     end
+    z = z_n * scale;   % denormalise back to original amplitude
 end
 
 % ----------------------------------------------------------------

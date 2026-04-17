@@ -20,6 +20,8 @@
 %   - Works regardless of proc.isFT state (ref_ppm applies after FFT when plotted)
 %   - 'peakPpm' use case: "TMS peak is visible at 0.12 ppm; calibrate to 0.0 ppm"
 %   - Processing history is appended to proc.history
+%
+% See also: nmr.processing.calibrateReference, nmr.util.calcAxes
 
     p = inputParser;
     addRequired(p,  'refPpm',  @(x) isnumeric(x) && isscalar(x));

@@ -17,6 +17,8 @@ function ax = plotFid(nmrData, varargin)
 %
 % Returns:
 %   ax - axes handle
+%
+% See also: nmr.visualization.plotSpectrum1D, nmr.visualization.exportFigure
 
     p = inputParser;
     addParameter(p, 'Parent',  [],      @(x) isempty(x) || isgraphics(x));
@@ -38,6 +40,12 @@ function ax = plotFid(nmrData, varargin)
     end
     t = nmrData.raw.time(:);
     fid = fid(:);
+
+    % If proc.fid was zero-filled, extend time axis to match
+    if numel(fid) ~= numel(t) && numel(t) >= 2
+        dt = t(2) - t(1);
+        t  = t(1) + (0:numel(fid)-1)' * dt;
+    end
 
     %% Create or reuse axes
     if isempty(parentAx)

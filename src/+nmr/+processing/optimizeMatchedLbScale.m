@@ -41,6 +41,9 @@ function result = optimizeMatchedLbScale(nmrData, varargin)
 %       lwRefHz=2.5 (natural-LW p50 * 1.15), lwPenaltyWeight=0.5 (50%% SNR
 %       reduction when lw reaches 2*lwRefHz). Additive form was scale-
 %       dependent (w=0.5 << typical SNR 2000-20000) and effectively inert.
+%
+% See also: nmr.processing.applyWindow, nmr.processing.estimateT2starFid,
+%           nmr.processing.fitPeaks
 
     p = inputParser;
     addParameter(p, 't2star', [], @(x) isnumeric(x) && isscalar(x) && isfinite(x) && x > 0);

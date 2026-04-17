@@ -1,93 +1,93 @@
 # Quick Start Guide — AnyNMR
 
-> バージョン: v1.1.0 (M3.9 FUE 完了) / 更新: 2026-04-01
+> Version: v1.0.0 / Updated: 2026-04-17
 
 ---
 
-## 前提条件
+## Prerequisites
 
-| 項目 | 内容 |
+| Item | Details |
 |---|---|
-| MATLAB | R2025a 以降 |
-| Toolbox | Signal Processing Toolbox, Curve Fitting Toolbox |
-| `config/settings.json` | 任意。Quick Settings (Section 1) で上書きできるため、初回は不要 |
-| NMR データ | JEOL (.jdf) / Bruker (fid+acqus) / Varian (.fid フォルダ) |
+| MATLAB | R2025b or later |
+| Toolboxes | Signal Processing Toolbox, Curve Fitting Toolbox |
+| `config/settings.json` | Optional. Can be overridden in Section 1 of `main_nmr.m`; not required on first run |
+| NMR data | JEOL (.jdf) / Bruker (fid+acqus) / Varian (.fid folder) |
 
-### MATLAB Online での使用
+### Using with MATLAB Online
 
-README の "Open in MATLAB Online" ボタンでリポジトリを MATLAB Drive にクローン。
-NMR データは MATLAB Drive にアップロードしてから解析する。
+Click the "Open in MATLAB Online" badge in the README to clone the repository to MATLAB Drive.
+Upload your NMR data to MATLAB Drive, then run the analysis.
 
 ---
 
-## 実行モード
+## Execution Modes
 
 ```
 main_nmr.m
-  ├─ Section 1: Setup         ← Quick Settings で即起動；コンフィグ上書き
-  ├─ Section 2: Load Data     ← ベンダー自動判定 → nmrData 構築（ダイアログ対応）
-  ├─ Section 3: Processing    ← 窓関数・FFT・位相補正（インタラクティブ UI）・ベースライン
-  ├─ Section 4: Visualization ← スペクトル描画＋診断メッセージ＋ピーク表
-  └─ Section 5: Export        ← 成果物保存
+  ├─ Section 1: Setup         ← Quick Settings for immediate use; overrides config
+  ├─ Section 2: Load Data     ← Vendor auto-detection → nmrData (dialog-box support)
+  ├─ Section 3: Processing    ← Window function, FFT, phase correction (interactive UI), baseline
+  ├─ Section 4: Visualization ← Spectrum plot + diagnostic messages + peak table
+  └─ Section 5: Export        ← Save artifacts
 ```
 
-> 再現検証は `scripts/run_reproduction.m` に分離されています（`main_nmr.m` には含まれません）。
+> Reproduction validation is in `scripts/run_reproduction.m` (separate from `main_nmr.m`).
 
-> ⚠️ 「Run」（F5）ではなく **「Run Section」（Ctrl+Enter）** を使うこと。  
-> F5 で実行すると全セクションが評価されます。
+> ⚠️ Use **Run Section (Ctrl+Enter)**, not "Run" (F5).  
+> Pressing F5 evaluates all sections at once.
 
 ---
 
-## 手順
+## Steps
 
-**Step 1. `main_nmr.m` の Section 1「Quick Settings」を編集する**
+**Step 1. Edit Section 1 "Quick Settings" in `main_nmr.m`**
 
-`config/settings.json` の編集は不要です。Section 1 のパラメータ行を直接書き換えてください：
+You do not need to edit `config/settings.json`. Change the parameter lines directly in Section 1:
 
 ```matlab
 %% Section 1: Setup
 % =========================================================
 %  Quick Settings — Edit here then Run Section (Ctrl+Enter)
 % =========================================================
-NMR_DATA_PATH         = 'path/to/your/data';  % '' = フォルダ選択ダイアログ
+NMR_DATA_PATH         = 'path/to/your/data';  % '' = folder-select dialog
 NMR_WINDOW            = 'em';    % 'em' | 'gm' | 'sine' | 'matched' | 'none'
 NMR_LINE_BROAD        = 0.3;     % LB (Hz)
-NMR_AUTO_PHASE        = true;    % 自動位相補正
-NMR_INTERACTIVE_PHASE = false;   % true = スライダー UI が開く (R2025a+)
+NMR_AUTO_PHASE        = true;    % Auto phase correction
+NMR_INTERACTIVE_PHASE = false;   % true = opens slider UI (R2025a+)
 NMR_BASELINE          = 'none';  % 'none' | 'snip' | 'als' | 'poly'
-NMR_PEAK_PICKING      = true;    % ピーク検出
+NMR_PEAK_PICKING      = true;    % Peak detection
 ```
 
-| Quick Settings 変数 | 説明 | 既定値 |
+| Variable | Description | Default |
 |---|---|---|
-| `NMR_DATA_PATH` | データフォルダのパス。`''` でダイアログ起動 | `''` |
-| `NMR_WINDOW` | 窓関数種別 | `'em'` |
-| `NMR_LINE_BROAD` | EM / GM の LB (Hz) | `0.3` |
-| `NMR_AUTO_PHASE` | 自動位相補正 | `true` |
-| `NMR_INTERACTIVE_PHASE` | `true` でスライダー UI を開く（R2025a+） | `false` |
-| `NMR_BASELINE` | ベースライン補正種別 | `'none'` |
-| `NMR_PEAK_PICKING` | ピーク検出 | `true` |
+| `NMR_DATA_PATH` | Path to data folder. `''` opens a folder dialog | `''` |
+| `NMR_WINDOW` | Window function type | `'em'` |
+| `NMR_LINE_BROAD` | EM / GM line broadening (Hz) | `0.3` |
+| `NMR_AUTO_PHASE` | Auto phase correction | `true` |
+| `NMR_INTERACTIVE_PHASE` | `true` opens slider UI (R2025a+) | `false` |
+| `NMR_BASELINE` | Baseline correction method | `'none'` |
+| `NMR_PEAK_PICKING` | Enable peak detection | `true` |
 
-> 高度な設定（matched フィルタのパラメータ等）は `config/settings.json` で行います。
-> `config/settings.example.json` をコピーして使用してください。
+> Advanced settings (matched filter parameters, etc.) are in `config/settings.json`.
+> Copy `config/settings.example.json` and edit as needed.
 
-**Step 2. main_nmr.m の各セクションを Run Section する**
+**Step 2. Run each section of main_nmr.m with Run Section**
 
-MATLAB エディタ上で各セクション内にカーソルを置き、Ctrl+Enter で実行します。
+Place your cursor inside each section in the MATLAB Editor and press Ctrl+Enter.
 
-**Step 3. 成果物を確認する**
+**Step 3. Check artifacts**
 
 ```
 result/runs/<YYYYMMDD_HHMMSS>/
-  ├─ spectrum_1d.png       ← 1Dスペクトル画像
-  ├─ fid_plot.png          ← FID プロット
-  ├─ nmrData.mat           ← 処理済み構造体
-  └─ run_meta.json         ← 実行メタデータ
+  ├─ spectrum_1d.png       ← 1D spectrum image
+  ├─ fid_plot.png          ← FID plot
+  ├─ nmrData.mat           ← Processed struct
+  └─ run_meta.json         ← Run metadata
 ```
 
 ---
 
-## 個別パーサーの直接使用
+## Direct Parser Use
 
 ```matlab
 addpath(genpath("src"));
@@ -104,122 +104,137 @@ nmrData = nmr.io.loadJeol("path/to/sample.jdf");
 
 ---
 
-## Processing 関数の個別使用
+## Using Individual Processing Functions
 
 ```matlab
 addpath(genpath("src"));
 nmrData = nmr.io.loadVarian("path/to/sample.fid");
 
-% 窓関数 → ゼロ充填 → FFT
+% Window → zero-fill → FFT
 nmrData = nmr.processing.applyWindow(nmrData, 'em', 'lb', 0.5);
 nmrData = nmr.processing.zeroFill(nmrData, 'factor', 2);
 nmrData = nmr.processing.doFFT(nmrData);
 
-% 自動位相補正 → ベースライン補正
+% Auto phase → baseline correction
 nmrData = nmr.processing.autoPhase(nmrData);
 nmrData = nmr.processing.correctBaseline(nmrData, 'degree', 3);
 
-% ピーク検出
+% Peak detection
 nmrData = nmr.processing.pickPeaks(nmrData);
 disp(nmrData.peaks.ppm);
 
-% 化学シフト参照
+% Chemical shift reference
 nmrData = nmr.processing.setReference(nmrData, 0.0, 'peakPpm', 0.12);
 
-% SNR 推定（診断用途）
+% SNR estimation (diagnostic)
 nmrData = nmr.processing.estimateSNR(nmrData);
 fprintf('SNR = %.1f\n', nmrData.proc.snr);
 ```
 
 ---
 
-## 2D 処理 (M4)
+## 2D Processing
 
 ```matlab
 addpath(genpath("src"));
 
-% 2D データの読み込み（ベンダー自動判定で 1D/2D を切り替え）
+% Load 2D data
 nmrData = nmr.io.loadBruker("path/to/bruker/2d_exp");
 
-% 2D FFT (States/TPPI/QF/Echo-AntiEcho 自動検出)
+% 2D FFT (States/TPPI/QF/Echo-AntiEcho auto-detected)
 nmrData = nmr.processing.doFFT2D(nmrData);
 
-% 等高線プロット
+% Contour plot
 nmr.visualization.plotContour2D(nmrData);
 ```
 
 ---
 
-## qNMR 定量 (M4)
+## qNMR Quantification
 
 ```matlab
-% 1D 処理後の nmrData に対して:
+% After 1D processing, with nmrData in hand:
 
-% 積分領域指定 (ppm 範囲)
+% Specify integration regions (ppm range)
 nmrData = nmr.processing.integrate(nmrData, [3.3 3.5; 7.2 7.6]);
 
-% 定量算出
+% Compute quantification
 ref = struct('regionIdx',1, 'purity',0.99, 'mw',194.18, 'protons',3, 'knownConc_mM',5.0);
 tgt = struct('regionIdx',2, 'mw',610.52, 'protons',2);
 nmrData = nmr.processing.quantify(nmrData, ref, tgt);
 
-% 定量パラメータ検証
+% Validate qNMR conditions
 nmrData = nmr.processing.validateQuant(nmrData, 'd1', 5.0, 't1max', 0.8);
 ```
+
+---
+
+## Batch Validation
 
 ```matlab
 addpath(genpath('src')); addpath('tests/batch');
 
-% 全データ (status=pending) を一括処理
+% Process all entries with status=pending
 run_batch_validation();
 
-% 特定 ID のみ dry_run
+% Dry-run for specific IDs
 run_batch_validation('ids', {'V001','B001','J001'}, 'dry_run', true);
 
-% ベンダー・核種で絞り込み
+% Filter by vendor and nucleus
 run_batch_validation('filter_vendor', 'Bruker', 'filter_nucleus', '1H');
+
+% Regression check after logic changes — re-run all entries (ignores status)
+run_batch_validation('force_rerun', true);
+
+% Re-run entries with a specific status (e.g., re-validate entries that passed the first time)
+run_batch_validation('filter_status', 'pass');
+run_batch_validation('filter_status', 'done');
 ```
 
-結果は `result/batch/<YYYYMMDD_HHMMSS>/` に出力されます：
+> **Note**: `run_batch_validation()` defaults to `filter_status='pending'`.
+> After the first run all entries move to `pass`/`warn`/`fail`, so subsequent runs must
+> either pass `force_rerun=true` or an explicit `filter_status`.
+
+Output goes to `result/batch/<YYYYMMDD_HHMMSS>/`:
 
 ```
 result/batch/<timestamp>/
-  ├─ batch_report.json   ← 全エントリーの pass/warn/fail と SNR
+  ├─ batch_report.json   ← pass/warn/fail and SNR per entry
   ├─ <dataset_id>/
-  │    └─ spectrum_1d.png   ← 可視化画像 (save_png=true の場合)
+  │    └─ spectrum_1d.png   ← visualization (when save_png=true)
   └─ failures/
-       └─ <id>_error.txt    ← 失敗時の診断ログ
+       └─ <id>_error.txt    ← diagnostic log for failures
 ```
 
-**台帳ファイル**: `data/list/dataset_registry.csv` (551 エントリー)
+**Registry file**: `data/list/dataset_registry.csv` (551 entries)
 
 ```
 dataset_id, vendor, instrument, software_version, nucleus, experiment, dim, source_dataset, rel_path, status, notes
 V001, Varian, ...
 B001–B006, Bruker TopSpin 2.1 (MTBLS1), ...
 J001–J002, JEOL ECZ400S (Rutin), ...
-XU001–XU120, Bruker TopSpin 3.2 (Xu et al. 1D, 118件), ...
+XU001–XU120, Bruker TopSpin 3.2 (Xu et al. 1D, 118 entries), ...
 ```
 
 ---
 
-## トラブルシューティング（FAQ）
+## Troubleshooting (FAQ)
 
-**Q: パスエラーが出る**  
-A: `main_nmr.m` を開いた状態で実行。プロジェクトルートが MATLAB カレントフォルダであることを確認。
+**Q: Path error**  
+A: Open `main_nmr.m` first, then run. Confirm that the project root is the MATLAB current folder.
 
-**Q: 「ファイルが見つかりません」と出る**  
-A: Varian の場合は `.fid` **フォルダ** を指定。フォルダ内に `fid` と `procpar` ファイルがあることを確認。
+**Q: "File not found"**  
+A: For Varian, specify the `.fid` **folder** — not a file. Confirm `fid` and `procpar` are inside it.
 
-**Q: スペクトルが歪む / 位相がおかしい**  
-A: 窓関数パラメータ（lb）の調整、位相補正の手動実行を試す。Bruker の場合は GRPDLY 値が正しく読み込まれているか確認。
+**Q: Distorted / incorrectly phased spectrum**  
+A: Adjust the LB parameter, or run manual phase correction. For Bruker data, confirm GRPDLY is read correctly.
 
-**Q: 成果物が見つからない**  
-A: `result/runs/` 配下の最新タイムスタンプフォルダを確認。
+**Q: Cannot find artifacts**  
+A: Check the latest timestamp folder under `result/runs/`.
 
 ---
 
-## ログ出力形式
+## Log Output Format
 
 ```
 [HH:MM:SS][INFO]  Loaded Varian data: /path/to/sample.fid (32768 pts)

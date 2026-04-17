@@ -1,19 +1,21 @@
 function test_load_nmrml_smoke()
-% test_load_nmrml_smoke  nmrML Examples 1/2/3 の読み込みスモークテスト
+% test_load_nmrml_smoke  nmrML Examples 1/2/3 + NML-5 synthetic .nmrML smoke tests
 %
-% 対象データ:
+% Test cases:
 %   NMRML_001: data/external/nmrml_ex1_varian_hop/FAM013_AHTM.PROTON_04.fid
 %              Varian VNMRS 600MHz, s2pul 1H, CD3OD, np=65536
 %   NMRML_002: data/external/nmrml_ex2_bruker_tomato/MMBBI_10M12-CE01-1a/1
 %              Bruker AVANCE III 500MHz, zg 1H, D2O, TD=32768
 %   NMRML_003: data/external/nmrml_ex3_varian_hmdb00005/HMDB00005.fid
 %              Varian 500MHz, metnoesy 1H, D2O, np=48002 (2-Ketobutyric acid)
+%   NMRML_005 (NML-5): data/synthetic/nmrml/synth_1H_500MHz.nmrML
+%              Synthetic 1H FID via nmr.io.loadNmrMl (always present)
 %
 % Usage:
 %   addpath(genpath('src')); addpath('tests/smoke');
 %   test_load_nmrml_smoke();
 
-    nmr.util.log.info('=== nmrML Examples Smoke Test (NMRML_001/002/003) ===');
+    nmr.util.log.info('=== nmrML Examples Smoke Test (NMRML_001/002/003 + NML-5) ===');
 
     projectRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
     passCount = 0;
@@ -147,10 +149,50 @@ function test_load_nmrml_smoke()
         results(3).id = 'NMRML_003'; results(3).status = 'pass';
     end
 
+    % ===== NMRML_005 (NML-5): synthetic .nmrML file via nmr.io.loadNmrMl =====
+    label = 'NMRML_005 NML-5 (synthetic .nmrML via loadNmrMl)';
+    synthNmrMlPath = fullfile(projectRoot, 'data', 'synthetic', 'nmrml', 'synth_1H_500MHz.nmrML');
+    if ~isfile(synthNmrMlPath)
+        nmr.util.log.warn('[SKIP] %s: synthetic file not found at %s', label, synthNmrMlPath);
+        skipCount = skipCount + 1;
+        results(4).id = 'NMRML_005'; results(4).status = 'skip';
+    else
+        nmrData = nmr.io.loadNmrMl(synthNmrMlPath);
+
+        assert(strcmp(nmrData.info.vendor, 'nmrML'),    '[%s] vendor=nmrML', label);
+        assert(strcmp(nmrData.params.nucleus, '1H'),    '[%s] nucleus=1H', label);
+        assert(nmrData.params.bf > 499 && nmrData.params.bf < 501, ...
+            '[%s] bf~500 MHz, got %.2f', label, nmrData.params.bf);
+        assert(nmrData.params.sw_hz > 5900 && nmrData.params.sw_hz < 6100, ...
+            '[%s] sw_hz~6000 Hz, got %.1f', label, nmrData.params.sw_hz);
+        assert(nmrData.params.npts == 8192, ...
+            '[%s] npts=8192, got %d', label, nmrData.params.npts);
+        assert(~nmrData.proc.isFT, ...
+            '[%s] isFT=false (FID)', label);
+        assert(~isempty(nmrData.raw.fid), ...
+            '[%s] raw.fid not empty', label);
+        assert(size(nmrData.raw.fid, 1) == 8192, ...
+            '[%s] FID rows=8192, got %d', label, size(nmrData.raw.fid, 1));
+        assert(size(nmrData.raw.fid, 2) == 1, ...
+            '[%s] FID cols=1', label);
+        assert(~isreal(nmrData.raw.fid), ...
+            '[%s] FID complex', label);
+
+        nanCount = sum(isnan(nmrData.raw.fid));
+        assert(nanCount == 0, '[%s] NaN in FID: %d', label, nanCount);
+        fidRms = rms(abs(nmrData.raw.fid));
+        assert(isfinite(fidRms) && fidRms > 0, '[%s] FID RMS finite+positive', label);
+
+        nmr.util.log.info('[PASS] %s  bf=%.2f MHz  sw=%.0f Hz  npts=%d  NaN=%d  RMS=%.2e', ...
+            label, nmrData.params.bf, nmrData.params.sw_hz, nmrData.params.npts, nanCount, fidRms);
+        passCount = passCount + 1;
+        results(4).id = 'NMRML_005'; results(4).status = 'pass';
+    end
+
     % ===== Summary =====
     total = passCount + skipCount;
     nmr.util.log.info('=== nmrML Smoke: %d/%d PASS, %d SKIP ===', passCount, total, skipCount);
-    if passCount + skipCount < 3
+    if passCount + skipCount < 4
         error('test:nmrml:incomplete', 'Some tests neither passed nor skipped');
     end
 end

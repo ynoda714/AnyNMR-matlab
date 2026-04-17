@@ -47,6 +47,8 @@ function T = toTable(nmrDataArray, varargin)
 %   % Passing to Classification Learner
 %   T.Label = categorical({'A','B','A'});
 %   classificationLearner(T, 'Label');
+%
+% See also: nmr.ml.buildFeatureMatrix, nmr.ml.runPCA, nmr.ml.runPLSDA
 
     % --- Argument parser ---
     p = inputParser;
@@ -54,7 +56,7 @@ function T = toTable(nmrDataArray, varargin)
     p.addParameter('PpmRange',    [],      @(x) isnumeric(x) && numel(x) == 2);
     p.addParameter('NPts',        1024,    @(x) isnumeric(x) && isscalar(x) && x >= 2);
     p.addParameter('UseReal',     true,    @(x) islogical(x) && isscalar(x));
-    p.addParameter('Normalize',   'none',  @(x) ischar(x) && ismember(x, {'none','max','area'}));
+    p.addParameter('Normalize',   'none',  @(x) (ischar(x) || isstring(x)) && ismember(char(x), {'none','max','area'}));
     p.addParameter('IncludeMeta', true,    @(x) islogical(x) && isscalar(x));
     p.parse(nmrDataArray, varargin{:});
     opt = p.Results;

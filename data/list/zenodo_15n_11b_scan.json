@@ -1,0 +1,46 @@
+[
+  {
+    "id": 19352599,
+    "title": "Self-Assembly of Binary Peptide System in the Solid State Induced by the Presence of Environmental W",
+    "files": [
+      "PVPV-13C-CP-MAS-NMR-2c.txt",
+      "VPVP-13C-CP-MAS-NMR-2a.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1iii.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1iv.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1vi.txt"
+    ],
+    "query": "15N NMR fid acqus bruker"
+  },
+  {
+    "id": 19352599,
+    "title": "Self-Assembly of Binary Peptide System in the Solid State Induced by the Presence of Environmental W",
+    "files": [
+      "PVPV-13C-CP-MAS-NMR-2c.txt",
+      "VPVP-13C-CP-MAS-NMR-2a.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1iii.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1iv.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1vi.txt"
+    ],
+    "query": "HSQC 15N NMR fid"
+  },
+  {
+    "id": 19344560,
+    "title": "masson-group-ohiouniversity/Equilibrist: Equilibrist v1.0",
+    "files": [
+      "masson-group-ohiouniversity/Equilibrist-v1.0.zip"
+    ],
+    "query": "HSQC 15N NMR fid"
+  },
+  {
+    "id": 19352599,
+    "title": "Self-Assembly of Binary Peptide System in the Solid State Induced by the Presence of Environmental W",
+    "files": [
+      "PVPV-13C-CP-MAS-NMR-2c.txt",
+      "VPVP-13C-CP-MAS-NMR-2a.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1iii.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1iv.txt",
+      "PVPV+VPVP-13C-CP-MAS-NMR-1vi.txt"
+    ],
+    "query": "11B NMR fid acqus bruker"
+  }
+]

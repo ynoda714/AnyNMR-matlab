@@ -1,153 +1,213 @@
 # Function Reference — src/+nmr/
 
-> **43 関数** (v0.6.0 時点)。`addpath('src')` で `nmr.*` として利用可能。
-> 設計決定の詳細 → [adr.md](adr.md)、構造体仕様 → [nmr_data_spec.md](nmr_data_spec.md)
+> **60 functions** (as of v0.14.0). Available as `nmr.*` after `addpath('src')`.
+> Algorithm rationale and test validation strategies → [algorithm_guide.md](algorithm_guide.md)
+> Design decisions → [adr.md](../adr.md), data structure spec → [nmr_data_spec.md](../nmr_data_spec.md)
 
 ---
 
-## nmr.io — データ読込 (4 関数)
+## nmr.io — Data Loading & Export (9 functions)
 
-パーサーはベンダー固有前処理を内部完結し、クリーンな `nmrData` を出力する。
+Parsers encapsulate all vendor-specific preprocessing internally and output a clean `nmrData` struct.
 
-| 関数 | シグネチャ | 概要 |
+| Function | Signature | Description |
 |---|---|---|
-| `loadBruker` | `nmrData = nmr.io.loadBruker(dataPath)` | Bruker 実験フォルダ読込。`acqus`+`fid`/`ser`。GRPDLY 時間域補正込み (ADR-002) |
-| `loadVarian` | `nmrData = nmr.io.loadVarian(dataPath)` | Varian/Agilent `.fid` フォルダ読込。`procpar`+`fid`。status ビット型判定 |
-| `loadJeol` | `nmrData = nmr.io.loadJeol(dataPath)` | JEOL `.jdf` ファイル読込。1024B 固定ヘッダ。BE/LE 両対応 |
-| `validateNmrData` | `nmr.io.validateNmrData(nmrData)` | `nmrData` 構造体の必須フィールド検証。全パーサー出力後に呼ばれる |
+| `loadBruker` | `nmrData = nmr.io.loadBruker(dataPath)` | Load Bruker experiment folder. Reads `acqus`+`fid`/`ser`. Includes GRPDLY time-domain correction (ADR-002). For DOSY: sets `raw.grad` (T/m), `params.dosy_delta`, `params.dosy_Delta` from `difflist`/`vdlist` (ADR-030) |
+| `loadVarian` | `nmrData = nmr.io.loadVarian(dataPath)` | Load Varian/Agilent `.fid` folder. Reads `procpar`+`fid`. Status-bit data type detection. For 2D: auto-detects ¹⁵N F1 channel via `dn2`/`dfrq2` gyromagnetic ratio (NUC-3). For DOSY: detects `array="gzlvl1"` → sets `raw.grad` (T/m) via `gzlvl1`×`DAC_to_G`×0.01, sets `params.dosy_delta`/`params.dosy_Delta` from `gt1`/`del` (ADR-030) |
+| `loadJeol` | `nmrData = nmr.io.loadJeol(dataPath)` | Load JEOL `.jdf` file. Fixed 1024 B header. Supports both big-endian and little-endian. Auto-handles legacy Delta format (BF/SW unit conversion, arrayed multi-FID) (J-03). For DOSY: sets `raw.grad` (T/m) from companion files (`gradient_table.gdt/.gtb/.txt`) or `GRAD_AMP` block in same directory; sets `params.dosy_delta`/`params.dosy_Delta` from `DIFF_DELTA`/`DIFF_BIGDELTA` blocks (ADR-030, DOSY-D4) |
+| `loadJcampDx` | `nmrData = nmr.io.loadJcampDx(filePath)` | Load JCAMP-DX `.jdx`/`.dx`. Supports AFFN + ASDF (SQZ/DIF/DUP). NMR FID → `raw.fid`; NMR SPECTRUM → `spec.data` + `proc.isFT=true` (ADR-025/026) |
+| `loadNmrMl` | `nmrData = nmr.io.loadNmrMl(filePath)` | Load nmrML `.nmrML` XML. Base64+IEEE754 FID decoding (Complex128/Complex64). nmrCV vocabulary mapping (ADR-025/026) |
+| `validateNmrData` | `nmr.io.validateNmrData(nmrData)` | Validate required fields in `nmrData` struct. Called after all parser outputs. Supports ADR-025 spectrum input mode. Exempts F1 parameter requirements for DOSY pseudo-2D data with `raw.grad` (ADR-030) |
+| `exportJson` | `nmr.io.exportJson(nmrData, filePath, ...)` | Export `nmrData` params/info/proc/peaks/quant to JSON. `'IncludeData'` true also exports spec.data/raw.fid |
+| `exportJcampdx` | `nmr.io.exportJcampdx(nmrData, filePath)` | Export JCAMP-DX 5.01 AFFN. FID (real/imag interleaved) or Spectrum (real only). Round-trips with `loadJcampDx` (ADR-029) |
+| `exportNmrMl` | `nmr.io.exportNmrMl(nmrData, filePath)` | Export nmrML 1.0 XML. Complex128 base64 encoding. Round-trips with `loadNmrMl` (ADR-029) |
 
-### パーサー共通出力
+#### loadJcampDx — Supported LDRs
+| LDR | Support | Notes |
+|---|---|---|
+| `##.OBSERVE FREQUENCY` | ✅ | → `params.bf` (MHz) |
+| `##.OBSERVE NUCLEUS` | ✅ | Strips `^`, normalizes |
+| `##.SWEEP WIDTH` | ✅ | → `params.sw_hz`. Estimated from X-axis if absent |
+| `##ORIGIN` | ✅ | → `info.orig_vendor` |
+| `##XYDATA` AFFN | ✅ | Space/comma-delimited numeric |
+| `##XYDATA` ASDF SQZ | ✅ | `@`, `A-I`, `a-i` character encoding |
+| `##XYDATA` ASDF DIF | ✅ | `J-R`, `j-r` difference encoding |
+| `##XYDATA` ASDF DUP | ✅ | `S-Z` (S=9..Z=2) repeat encoding |
+| `##XYDATA` PAC | ❌ | Not supported |
+| NTUPLES (R+I pages) FID | ✅ | `##DATA CLASS=NTUPLES` + `##DATA TYPE=NMR FID`. Combines R/I pages into complex `raw.fid` (JDX-7) |
+| NTUPLES (R+I pages) SPECTRUM | ✅ | `##DATA CLASS=NTUPLES` + `##DATA TYPE=NMR SPECTRUM`. Combines R/I pages into complex `spec.data` (JDX-7) |
 
-全パーサーは同一の `nmrData` 構造体を返す。主要フィールド:
+### Common Parser Output
+
+All parsers return an identical `nmrData` struct. Key fields:
 - `raw.fid` (complex double), `raw.dim`, `raw.time`
 - `params.bf`, `params.sw_hz`, `params.npts`, `params.nucleus`, `params.ref_ppm`
-- `spec.*` (FFT 後に設定), `proc.*`, `info.vendor`, `info.source_path`, `info.orig_header`
+- `spec.*` (set after FFT); also pre-set for spectrum inputs (ADR-025)
+- `proc.*`, `info.vendor`, `info.source_path`, `info.orig_header`
 
 ---
 
-## nmr.processing — スペクトル処理 (18 関数)
+## nmr.processing — Spectral Processing (26 functions)
 
-処理関数は全て `nmrData` in → `nmrData` out。`proc.history` に操作を自動記録。
+All processing functions follow `nmrData` in → `nmrData` out. Operations are automatically recorded in `proc.history`.
+🟢 = Auto (default behavior) / 🟡 = Preset (experiment-type configured) / 🔵 = Manual (data-specific) → Details: [preset_catalog.md](../preset_catalog.md)
 
-### 前処理 (FFT 前)
+### Preset (Pipeline Batch Application)
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `applyWindow` | `nmrData = nmr.processing.applyWindow(nmrData, type, ...)` | `'lb'` (Hz), `'gb'` — type: `'em'`/`'gm'`/`'sine'` | FID 窓関数適用 |
-| `zeroFill` | `nmrData = nmr.processing.zeroFill(nmrData, ...)` | `'factor'` (2), `'npts'` (明示) | ゼロ充填。次の 2 冪に丸め |
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `applyPreset` | `nmrData = nmr.processing.applyPreset(nmrData, presetName, ...)` | `'SkipPreFFT'` (false), `'SkipPhase'` (false) | 🟡 Preset | One-line experiment-type pipeline: applyWindow→zeroFill→doFFT→autoPhase→correctBaseline→pickPeaks. Supports 7 presets → [preset_catalog.md](../preset_catalog.md) |
+
+### Pre-processing (Before FFT)
+
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `applyWindow` | `nmrData = nmr.processing.applyWindow(nmrData, type, ...)` | `'lb'` (Hz), `'gb'` — type: `'em'`/`'gm'`/`'sine'` | 🟡 Preset | Apply apodization window to FID. lb values are nucleus-dependent (¹H: 0.3, ¹³C: 2.0, ¹⁹F: 1.0) |
+| `zeroFill` | `nmrData = nmr.processing.zeroFill(nmrData, ...)` | `'factor'` (2), `'npts'` (explicit) | 🟢 Auto | Zero-fill FID. Rounds up to next power of 2 |
 
 ### FFT
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `doFFT` | `nmrData = nmr.processing.doFFT(nmrData, ...)` | `'direction'` (`'forward'`/`'inverse'`), `'firstPointCorr'` (true) | 1D FFT/iFFT。`flip(fftshift(fft(...)))` (ADR-006) |
-| `doFFT2D` | `nmrData = nmr.processing.doFFT2D(nmrData, ...)` | `'firstPointCorr'` (true) | 2D FFT。FnMODE 自動判定 (States/TPPI/Echo-AntiEcho) |
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `doFFT` | `nmrData = nmr.processing.doFFT(nmrData, ...)` | `'direction'` (`'forward'`/`'inverse'`), `'firstPointCorr'` (true) | 🟢 Auto | 1D FFT/iFFT |
+| `doFFT2D` | `nmrData = nmr.processing.doFFT2D(nmrData, ...)` | `'firstPointCorr'` (true) | 🟢 Auto | 2D FFT. Auto-detects FnMODE (States/TPPI/Echo-AntiEcho) |
 
-### 位相補正
+### Phase Correction
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `autoPhase` | `nmrData = nmr.processing.autoPhase(nmrData, ...)` | `'nStart'` (1), `'method'` | エントロピー最小化自動位相補正 (Chen 2002)。`proc.phase_quality` 自動付与 |
-| `correctPhase` | `nmrData = nmr.processing.correctPhase(nmrData, ph0, ph1, ...)` | `'pivot'` (0.5) | 手動位相補正。pivot=0.5 (ADR-012) |
-| `interactivePhase` | `nmrDataOut = nmr.processing.interactivePhase(nmrData, ...)` | `'Parent'` | uifigure スライダー UI (R2025a+, FUE-5 で移行済み) |
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `autoPhase` | `nmrData = nmr.processing.autoPhase(nmrData, ...)` | `'nStart'` (1), `'method'` | 🟢 / 🟡 | Entropy-minimization autophase (Chen 2002). Standard experiments: Auto. Water-suppressed: requires `method='abs', nStart=4, penalty=0.5` (Preset). `neg_integral_ratio` warning threshold: ¹H=0.10 / sparse (¹³C etc.)=0.60 (nucleus-dependent) |
+| `correctPhase` | `nmrData = nmr.processing.correctPhase(nmrData, ph0, ph1, ...)` | `'pivot'` (0.5) | 🔵 Manual | Manual phase correction |
+| `autoPhaseF1` | `nmrData = nmr.processing.autoPhaseF1(nmrData, ...)` | `'order'` (1), `'method'`, `'nStart'` (1), `'ph0_init'` (0), `'ph1_init'` (0) | 🟡 Preset | 2D F1 autophase via F2-integral projection entropy minimization. Auto-assigns `proc.phase_quality_f1` (ADR-024) |
+| `correctPhaseF1` | `nmrData = nmr.processing.correctPhaseF1(nmrData, ph0, ph1, ...)` | `'pivot'` (0.5) | 🔵 Manual | Manual F1 phase correction. Applies uniformly across all F2 rows (broadcast). ADR-024 |
+| `interactivePhase` | `nmrDataOut = nmr.processing.interactivePhase(nmrData, ...)` | `'Parent'` | 🔵 Manual | uifigure slider UI (R2025a+, migrated in FUE-5) |
 
-### ベースライン・参照
+### Baseline & Reference
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `correctBaseline` | `nmrData = nmr.processing.correctBaseline(nmrData, ...)` | `'method'` (`'poly'`/`'als'`/`'snip'`), `'degree'`, `'lambda'`, `'p_asym'`, `'niter'` | ベースライン補正。ADR-021 |
-| `setReference` | `nmrData = nmr.processing.setReference(nmrData, refPpm, ...)` | `'peakPpm'`, `'mode'` (`'absolute'`/`'relative'`) | 非破壊 ppm 参照設定 (ADR-001) |
-| `calibrateReference` | `nmrData = nmr.processing.calibrateReference(nmrData, ...)` | `'solvent'`, `'targetPpm'` | 溶媒残留ピークで自動校正 |
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `correctBaseline` | `nmrData = nmr.processing.correctBaseline(nmrData, ...)` | `'method'` (`'poly'`/`'als'`/`'snip'`/`'auto'`), `'degree'`, `'lambda'`, `'p_asym'`, `'niter'` | 🟢 / 🟡 | Baseline correction. Default `'poly'` is Auto. `'auto'` selects nucleus-dependent method (¹H→als, else→snip) as Preset. `offset_ratio` warning threshold: ¹H=1.0 / sparse (¹³C etc.)=3.0 (nucleus-dependent). ADR-021 |
+| `setReference` | `nmrData = nmr.processing.setReference(nmrData, refPpm, ...)` | `'peakPpm'`, `'mode'` (`'absolute'`/`'relative'`) | 🔵 Manual | Non-destructive ppm reference shift (ADR-001) |
+| `calibrateReference` | `nmrData = nmr.processing.calibrateReference(nmrData, ...)` | `'solvent'`, `'targetPpm'` | 🟡 Preset | Automatic calibration using residual solvent peak |
 
-### ピーク検出・フィッティング
+### Peak Picking & Fitting
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `pickPeaks` | `nmrData = nmr.processing.pickPeaks(nmrData, ...)` | `'MinPeakHeight'`, `'MinPeakProminence'`, `'NPeaks'` | `findpeaks` ラッパー。`peaks.*` に格納 |
-| `fitPeaks` | `nmrData = nmr.processing.fitPeaks(nmrData, ...)` | `'model'` (`'lorentzian'`/`'voigt'`), `'fitMode'` (`'auto'`/`'individual'`), `'baselineModel'` (`'none'`/`'constant'`/`'linear'`), `'fitRange'` | Lorentzian/疑似Voigt フィッティング。T2* 計算・重なり同時フィット (ADR-022) |
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `pickPeaks` | `nmrData = nmr.processing.pickPeaks(nmrData, ...)` | `'minHeight'`, `'minProm'` (0.02), `'maxWidth'`, `'excludeRegions'` (Nx2, []) | 🟢 / 🟡 | `findpeaks` wrapper. Standard: Auto. Water-suppressed: requires `excludeRegions=[4.2 5.2], minProm=0.001` (Preset) |
+| `fitPeaks` | `nmrData = nmr.processing.fitPeaks(nmrData, ...)` | `'model'` (`'lorentzian'`/`'voigt'`), `'fitMode'` (`'auto'`/`'individual'`), `'baselineModel'` (`'none'`/`'constant'`/`'linear'`), `'fitRange'` | 🟡 Preset | Lorentzian/pseudo-Voigt fitting. T2* calculation with simultaneous overlap fit (ADR-022) |
+| `detectCorrelations` | `nmrData = nmr.processing.detectCorrelations(nmrData, ...)` | `'MinHeight'` (0.05), `'HalfWin'` (3), `'Type'` (`''`), `'UseAbs'` (false) | 🟡 Preset | Detect 2D cross-peak local maxima → stored in `nmrData.correlations`. No Image Processing Toolbox required (ADR-023 rev.1) |
 
-### SNR・T2* 推定
+#### detectCorrelations Output Fields (`nmrData.correlations(k)`, ADR-023 rev.1)
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `estimateSNR` | `nmrData = nmr.processing.estimateSNR(nmrData, ...)` | `'noiseRegion'` (ppm range) | ASTM E386-90 準拠 SNR。`proc.snr` + `proc.snr_noise_region` 設定 |
-| `estimateT2starFid` | `t2star = nmr.processing.estimateT2starFid(nmrData, ...)` | `'peakPpm'`, `'noiseFrac'` (0.1) | FID 時間域 log-linear 回帰で T2* 推定。Toolbox 不要 |
-| `optimizeMatchedLbScale` | `result = nmr.processing.optimizeMatchedLbScale(nmrData, ...)` | `'lwPenaltyWeight'` (0.5), `'lwRefHz'` (2.5), `'lbCandidates'` | matched filter LB 自動最適化。乗算ペナルティ式 |
+| Field | Type | Description |
+|---|---|---|
+| `ppm_f2` | double | F2 ppm coordinate |
+| `ppm_f1` | double | F1 ppm coordinate |
+| `intensity` | double | Normalized intensity (0–1, relative to max peak) |
+| `type` | char | Experiment type: `'COSY'`/`'TOCSY'`/`'HSQC'`/`'HMBC'`/`'NOESY'`/`'unknown'` |
+| `semantic_tag` | char | Semantic label: `'H-H_bond'`/`'H-C_1bond'`/`'H-C_longrange'`/`'H-H_spatial'`/`''` |
+| `confidence` | double | Confidence score [0–1]. Equal to normalized intensity |
+| `peak_idx_f2` | double | F2 grid index (optional field) |
+| `peak_idx_f1` | double | F1 grid index (optional field) |
+
+> **Precondition**: `proc.isFT=true`, `raw.dim=2`, `spec.ppm_f1` exists (satisfied after `doFFT2D`)
+
+### SNR & T2* Estimation
+
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `estimateSNR` | `nmrData = nmr.processing.estimateSNR(nmrData, ...)` | `'noiseRegion'` (ppm range) | 🟢 Auto | ASTM E386-90 compliant SNR. Sets `proc.snr` + `proc.snr_noise_region` |
+| `estimateSNR2D` | `nmrData = nmr.processing.estimateSNR2D(nmrData, ...)` | `'noiseRegion'`, `'noiseRegion_f1'`, `'noiseFrac'` | 🟢 Auto | SNR estimation for 2D spectra. Corner-noise method. Adds F1 fields to `proc.snr_noise_region` |
+| `estimateT2starFid` | `t2star = nmr.processing.estimateT2starFid(nmrData, ...)` | `'peakPpm'`, `'noiseFrac'` (0.1) | 🟡 Preset | T2* estimation via log-linear regression in time domain. No Toolbox required |
+| `optimizeMatchedLbScale` | `result = nmr.processing.optimizeMatchedLbScale(nmrData, ...)` | `'lwPenaltyWeight'` (0.5), `'lwRefHz'` (2.5), `'lbCandidates'` | 🟡 Preset | Automatic matched-filter LB optimization using multiplicative penalty |
 
 ### qNMR
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
-|---|---|---|---|
-| `integrate` | `nmrData = nmr.processing.integrate(nmrData, regions, ...)` | `'method'` (`'simpson'`/`'trapz'`), `'baselineCorr'` | ppm 領域積分。Simpson 則。`quant.regions` に格納 |
-| `quantify` | `nmrData = nmr.processing.quantify(nmrData, reference, targets, ...)` | `'uncertainty'` struct | 内部標準法 qNMR。GUM 2008 準拠不確かさ伝播。`quant.results` + `quant.reference` 設定 |
-| `validateQuant` | `nmrData = nmr.processing.validateQuant(nmrData, ...)` | `'d1'`, `'t1max'`, `'Integrals'` (n×M), `'temp'` (K) | qNMR 条件検証 (信号機ロジック)。ADR-014/015 |
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `integrate` | `nmrData = nmr.processing.integrate(nmrData, regions, ...)` | `'method'` (`'simpson'`/`'trapz'`), `'baselineCorr'` | 🔵 Manual | Integrate ppm regions using Simpson's rule. Stored in `quant.regions` |
+| `quantify` | `nmrData = nmr.processing.quantify(nmrData, reference, targets, ...)` | `'uncertainty'` struct | 🔵 Manual | Internal standard qNMR. GUM 2008 compliant uncertainty propagation. Sets `quant.results` + `quant.reference` |
+| `validateQuant` | `nmrData = nmr.processing.validateQuant(nmrData, ...)` | `'d1'`, `'t1max'`, `'Integrals'` (n×M), `'temp'` (K) | 🔵 Manual | Validate qNMR conditions (traffic-light logic). ADR-014/015 |
+
+### DEPT Classification & Assignment
+
+| Function | Signature | Key Options | Automation | Description |
+|---|---|---|:---:|---|
+| `classifyDeptMultiplicity` | `nmrData = nmr.processing.classifyDeptMultiplicity(nmrData, dept45, dept90, dept135, ...)` | `'MinHeight'` (0.05), `'PpmTol'` (0.05) | 🔵 Manual | Classify CH/CH₂/CH₃ from DEPT-45/90/135 three-angle measurements using sin^n rule |
+| `editHsqcWithDept` | `nmrData = nmr.processing.editHsqcWithDept(nmrData, deptResult, ...)` | `'PpmTol'` (0.1) | 🔵 Manual | Attach DEPT multiplicity classification to HSQC correlations. Sets `correlations(k).multiplicity` |
+| `addAssignment` | `nmrData = nmr.processing.addAssignment(nmrData, peak_id, atom_label, ...)` | `'Source'` (`'manual'`), `'Notes'` (`''`) | 🔵 Manual | Append ADR-027 compliant assignment entry to `nmrData.assignments` |
 
 ---
 
-## nmr.visualization — 可視化 (6 関数)
+## nmr.visualization — Visualization (7 functions)
 
-全関数が `'Parent'` (UIAxes 互換, ADR-008) と `'Visible'` (ADR-010) を受け付ける。
+All functions accept `'Parent'` (UIAxes compatible, ADR-008) and `'Visible'` (ADR-010).
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
+| Function | Signature | Key Options | Description |
 |---|---|---|---|
-| `plotSpectrum1D` | `ax = nmr.visualization.plotSpectrum1D(nmrData, ...)` | `'XLim'`, `'Title'`, `'ShowPeaks'` (true), `'Parent'`, `'Visible'` | 1D スペクトル描画。XDir=reverse |
-| `plotFid` | `ax = nmr.visualization.plotFid(nmrData, ...)` | `'Mode'` (`'real'`/`'imag'`/`'abs'`/`'both'`), `'Parent'` | FID タイムドメイン描画 |
-| `overlaySpectra` | `ax = nmr.visualization.overlaySpectra(nmrDataArray, ...)` | `'Labels'`, `'Colors'`, `'Normalize'`, `'XLim'` | 複数スペクトル重ね描き |
-| `plotContour2D` | `[fig, ax] = nmr.visualization.plotContour2D(nmrData, ...)` | `'NLevels'`, `'ColorMap'`, `'Projections'` (true) | 2D 等高線プロット + 射影 |
-| `plotQNMR` | `fig = nmr.visualization.plotQNMR(nmrData, ...)` | | qNMR 積分検証図 |
-| `exportFigure` | `outPath = nmr.visualization.exportFigure(figOrAx, outPath, ...)` | `'Format'` (`'png'`/`'pdf'`/`'csv'`), `'DPI'` (300) | PNG/PDF/CSV エクスポート |
+| `plotSpectrum1D` | `ax = nmr.visualization.plotSpectrum1D(nmrData, ...)` | `'XLim'`, `'Title'`, `'ShowPeaks'` (true), `'Parent'`, `'Visible'` | Plot 1D spectrum. XDir=reverse |
+| `plotFid` | `ax = nmr.visualization.plotFid(nmrData, ...)` | `'Mode'` (`'real'`/`'imag'`/`'abs'`/`'both'`), `'Parent'` | Plot FID time domain |
+| `overlaySpectra` | `ax = nmr.visualization.overlaySpectra(nmrDataArray, ...)` | `'Labels'`, `'Colors'`, `'Normalize'`, `'XLim'` | Overlay multiple spectra |
+| `plotContour2D` | `[fig, ax] = nmr.visualization.plotContour2D(nmrData, ...)` | `'NLevels'`, `'ColorMap'`, `'Projections'` (true) | 2D contour plot with projections |
+| `plotQNMR` | `fig = nmr.visualization.plotQNMR(nmrData, ...)` | | qNMR integration verification figure |
+| `plotDOSY` | `[fig, ax] = nmr.visualization.plotDOSY(nmrData, ...)` | `'DRange'`, `'nLogD'` (256), `'SigmaLogD'` (0.05), `'Parent'`, `'Visible'`, `'Title'`, `'Colormap'` (`'hot'`) | 2D DOSY map (ppm × log D). Each ppm point rendered as Gaussian stripe. Requires `nmrData.dosy` + `nmrData.spec.ppm` (ADR-030) |
+| `exportFigure` | `outPath = nmr.visualization.exportFigure(figOrAx, outPath, ...)` | `'Format'` (`'png'`/`'pdf'`/`'csv'`), `'DPI'` (300) | Export to PNG/PDF/CSV |
 
 ---
 
-## nmr.ml — 多変量解析 (5 関数)
+## nmr.ml — Multivariate Analysis (5 functions)
 
-`toTable`/`buildFeatureMatrix` は nmrData 不変の純粋変換関数 (ADR-016/017)。
+`toTable`/`buildFeatureMatrix` are pure transform functions that do not modify `nmrData` (ADR-016/017).
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
+| Function | Signature | Key Options | Description |
 |---|---|---|---|
-| `toTable` | `T = nmr.ml.toTable(nmrDataArray, ...)` | `'PpmRange'`, `'NPts'` (1024), `'UseReal'` (true), `'Normalize'`, `'IncludeMeta'` | nmrData 配列 → 補間 MATLAB table。列 `f0001`〜`fN` (ADR-016) |
-| `buildFeatureMatrix` | `T = nmr.ml.buildFeatureMatrix(nmrDataArray, ...)` | `'BinWidth'` (0.005), `'BinMethod'` (`'sum'`), `'Normalize'` (`'pqn'`), `'ExcludeRegions'` | ビニング特徴量行列 + PQN 正規化。列 `b0001`〜`bN` (ADR-017) |
-| `runPCA` | `result = nmr.ml.runPCA(T, ...)` | `'NumComponents'` (3) | 主成分分析。`result.scores`/`loadings`/`explained` (ADR-018) |
-| `runPLSDA` | `result = nmr.ml.runPLSDA(T, labels, ...)` | `'NumComponents'` (5), `'CVFolds'` | PLS-DA 判別分析。VIP スコア・交差検証 (ADR-018) |
-| `attachMl` | `nmrData = nmr.ml.attachMl(nmrData, mlData)` | | ML 結果を `nmrData.ml` に格納 (ADR-020) |
+| `toTable` | `T = nmr.ml.toTable(nmrDataArray, ...)` | `'PpmRange'`, `'NPts'` (1024), `'UseReal'` (true), `'Normalize'`, `'IncludeMeta'` | Convert nmrData array → interpolated MATLAB table. Columns `f0001`–`fN` (ADR-016) |
+| `buildFeatureMatrix` | `T = nmr.ml.buildFeatureMatrix(nmrDataArray, ...)` | `'BinWidth'` (0.005), `'BinMethod'` (`'sum'`), `'Normalize'` (`'pqn'`), `'ExcludeRegions'` | Binned feature matrix + PQN normalization. Columns `b0001`–`bN` (ADR-017) |
+| `runPCA` | `result = nmr.ml.runPCA(T, ...)` | `'NumComponents'` (3) | Principal Component Analysis. Returns `result.scores`/`loadings`/`explained` (ADR-018) |
+| `runPLSDA` | `result = nmr.ml.runPLSDA(T, labels, ...)` | `'NumComponents'` (5), `'CVFolds'` | PLS-DA discriminant analysis. VIP scores + cross-validation (ADR-018) |
+| `attachMl` | `nmrData = nmr.ml.attachMl(nmrData, mlData)` | | Store ML results in `nmrData.ml` (ADR-020) |
 
 ---
 
-## nmr.relax — 緩和解析 (3 関数)
+## nmr.relax — Relaxation Analysis (6 functions)
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
+| Function | Signature | Key Options | Description |
 |---|---|---|---|
-| `fitRelaxation` | `result = nmr.relax.fitRelaxation(delays, intensities, experiment, ...)` | experiment: `'T1_IR'`/`'T1_SR'`/`'T2_SE'`/`'T2_CPMG'` | T1/T2 緩和フィッティング。Curve Fitting Toolbox 使用 (ADR-019) |
-| `plotRelaxation` | `fig = nmr.relax.plotRelaxation(result, ...)` | `'Parent'`, `'Visible'` | フィッティングカーブ可視化 |
-| `attachRelax` | `nmrData = nmr.relax.attachRelax(nmrData, relaxResult)` | | 緩和結果を `nmrData.relax` に格納 (ADR-020) |
+| `fitRelaxation` | `result = nmr.relax.fitRelaxation(delays, intensities, experiment, ...)` | experiment: `'T1_IR'`/`'T1_SR'`/`'T2_SE'`/`'T2_CPMG'`/`'T2_biexp'` | T1/T2 relaxation fitting. Bi-exponential model + AIC/BIC model selection (ADR-019/028) |
+| `plotRelaxation` | `fig = nmr.relax.plotRelaxation(result, ...)` | `'Parent'`, `'Visible'` | Visualize fitting curve. Supports T2_biexp component decomposition |
+| `attachRelax` | `nmrData = nmr.relax.attachRelax(nmrData, relaxResult)` | | Store relaxation results in `nmrData.relax` (ADR-020) |
+| `computeDosyB` | `bValues = nmr.relax.computeDosyB(nmrData)` | | Compute Stejskal-Tanner b-factor. `b = (γδg)²(Δ-δ/3)`. Uses `raw.grad`/`params.dosy_delta`/`params.dosy_Delta`/`params.nucleus` (ADR-030) |
+| `fitDOSY` | `result = nmr.relax.fitDOSY(bValues, specMatrix, ...)` | `'MinSNR'` (3.0), `'MaxIter'` (1000), `'TolFun'` (1e-9), `'TolX'` (1e-9) | Mono-exponential DOSY fitting `I(b)=I₀·exp(-bD)`. Independent `fit()` per ppm point. Requires Curve Fitting Toolbox (ADR-030) |
+| `attachDosy` | `nmrData = nmr.relax.attachDosy(nmrData, result)` | | Store DOSY fit results in `nmrData.dosy` (ADR-030) |
 
 ---
 
-## nmr.util — ユーティリティ (5 関数/クラス)
+## nmr.util — Utilities (5 functions/classes)
 
-| 関数 | シグネチャ | 概要 |
+| Function | Signature | Description |
 |---|---|---|
-| `calcAxes` | `nmrData = nmr.util.calcAxes(nmrData)` | ppm/Hz 軸を `bf`/`sw_hz`/`npts`/`ref_ppm` から冪等再計算 (ADR-001)。2D `_f1` 軸も対応 |
-| `detectVendor` | `vendor = nmr.util.detectVendor(dataPath)` | ファイル/フォルダ構造から Varian/Bruker/JEOL を自動判定 |
-| `nucleusTable` | `classdef nmr.util.nucleusTable` | 核種定数 (10 核種)。`gamma_rel`/`ppm_range`/`inferBf`/`isPpmInRange` |
-| `log` | `classdef nmr.util.log` | ログユーティリティ。`.info`/`.warn`/`.err`/`.debug`/`.print`/`.progress` (static) |
-| `printMeta` | `nmr.util.printMeta(nmrData)` | nmrData メタデータ一覧をコンソール表示 (VIS-7)。ベンダー・核種・BF・SW・Npts・溶媒・処理状態・SNR。2D 時は F1 パラメータも表示 |
+| `calcAxes` | `nmrData = nmr.util.calcAxes(nmrData)` | Idempotent recalculation of ppm/Hz axes from `bf`/`sw_hz`/`npts`/`ref_ppm` (ADR-001). Also handles 2D `_f1` axes |
+| `detectVendor` | `vendor = nmr.util.detectVendor(dataPath)` | Auto-detect Varian/Bruker/JEOL from file/folder structure |
+| `nucleusTable` | `classdef nmr.util.nucleusTable` | Nucleus constants for 10 nuclei. Methods: `gamma_rel`/`ppm_range`/`inferBf`/`isPpmInRange` |
+| `log` | `classdef nmr.util.log` | Logging utility. Static methods: `.info`/`.warn`/`.err`/`.debug`/`.print`/`.progress` |
+| `printMeta` | `nmr.util.printMeta(nmrData)` | Print nmrData metadata summary to console (VIS-7). Shows vendor, nucleus, BF, SW, Npts, solvent, processing state, SNR. Includes F1 parameters for 2D data |
 
 ---
 
-## nmr.pipeline — オーケストレーション (2 関数)
+## nmr.pipeline — Orchestration (2 functions)
 
-| 関数 | シグネチャ | 主要オプション | 概要 |
+| Function | Signature | Key Options | Description |
 |---|---|---|---|
-| `makeRunDir` | `runDir = nmr.pipeline.makeRunDir(...)` | `'Prefix'`, `'BaseDir'` | タイムスタンプ付き実行ディレクトリ作成 (`result/runs/<ts>/`) |
-| `runReproduction` | `report = nmr.pipeline.runReproduction(...)` | | M4.5 再現検証 (10 ケース Varian/Bruker/JEOL × 1H/13C/2D) |
+| `makeRunDir` | `runDir = nmr.pipeline.makeRunDir(...)` | `'Prefix'`, `'BaseDir'` | Create timestamped run directory (`result/runs/<ts>/`) |
+| `runReproduction` | `report = nmr.pipeline.runReproduction(...)` | | M4.5 reproduction validation (10 cases: Varian/Bruker/JEOL × 1H/13C/2D) |
 
 ---
 
-## アーキテクチャノート
+## Architecture Notes
 
-- **パッケージ呼び出し**: `addpath('src')` 後に `nmr.io.loadVarian(path)` の形式
-- **nmrData 不変関数**: `toTable`, `buildFeatureMatrix`, `runPCA`, `runPLSDA`, `fitRelaxation` は nmrData を変更しない
-- **attach パターン**: `attachMl`/`attachRelax` で明示的にサブ構造体を格納
-- **Name-Value**: 全関数が MATLAB `inputParser` で Name-Value オプションを受け付け
-- **複素数保持**: `spec.data` は常に complex。`real()` は描画/エクスポート時のみ
+- **Package invocation**: After `addpath('src')`, call as `nmr.io.loadVarian(path)`
+- **nmrData-invariant functions**: `toTable`, `buildFeatureMatrix`, `runPCA`, `runPLSDA`, `fitRelaxation` do not modify `nmrData`
+- **Attach pattern**: `attachMl`/`attachRelax`/`attachDosy` explicitly store sub-structs
+- **Name-Value options**: All functions accept Name-Value pairs via MATLAB `inputParser`
+- **Complex preservation**: `spec.data` is always complex. `real()` is applied only at plotting/export time

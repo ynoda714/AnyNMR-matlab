@@ -2,202 +2,341 @@
 
 **Open any NMR data.**
 
-[![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=ynoda714/AnyNMR&file=main_nmr.m)
+[![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=ynoda714/AnyNMR-matlab&file=main_nmr.m)
+
+> Read **3 vendors** (Bruker / Varian / JEOL) · **1D + 2D** · **10 nuclei**.  
+> Validated on 365+ real datasets, silent failure = 0. **1,485 tests PASS**.  
+> Runs instantly on MATLAB Desktop or MATLAB Online — no setup required.
+
+---
+
+## Who is this for?
+
+| User type | Typical task |
+|---|---|
+| **Legacy data recovery** | Revive old Varian / JEOL archives — read `.fid` directories and `.jdf` files that current vendor software can no longer open |
+| **Batch processing** | Process hundreds of spectra with a single reproducible MATLAB script |
+| **Metabolomics / ML** | Multi-vendor feature extraction (binning) → PCA / PLS-DA with a unified API |
+| **qNMR / purity analysis** | Automated internal-standard quantification with full GUM uncertainty |
+| **Multi-vendor labs** | One `nmrData` struct and identical processing API across Bruker, Varian, and JEOL |
+
+---
+
+## Processing Pipeline
+
+![Processing Pipeline](docs/assets/pipeline.png)
+
+
+All functions accept and return `nmrData`. Pipelines are composable.  
+See [algorithm_guide.md](docs/algorithm_guide.md) for details.
+
+---
+
+## Quick Start
+
+> **Requirements**: MATLAB R2025b, Signal Processing Toolbox, Curve Fitting Toolbox
+
+```matlab
+% 1. Add path
+addpath(genpath("src"));
+
+% 2. Load data (choose your vendor)
+nmrData = nmr.io.loadBruker("path/to/bruker/1");          % Bruker
+nmrData = nmr.io.loadVarian("path/to/sample.fid");        % Varian
+nmrData = nmr.io.loadJeol("path/to/sample.jdf");          % JEOL
+
+% 3. 1D processing pipeline
+nmrData = nmr.processing.applyWindow(nmrData, 'em', 'lb', 0.3);
+nmrData = nmr.processing.doFFT(nmrData);
+nmrData = nmr.processing.autoPhase(nmrData);
+nmrData = nmr.processing.correctBaseline(nmrData);
+nmrData = nmr.processing.pickPeaks(nmrData);
+
+% 4. Plot
+nmr.visualization.plotSpectrum1D(nmrData);
+```
+
+First-time users can try [scripts/quick_look.m](scripts/quick_look.m) for a one-click demo.  
+See [docs/quickstart.md](docs/quickstart.md) for the full guide.
+
+> **Note**: The Quick Start above is for standard 1H (zg/zg30).  
+> Water-suppressed experiments and qNMR require additional settings. → See **Automation Levels**.
+
+---
+
+## GUI (App Designer)
+
+For interactive processing without writing code, an App Designer GUI is available.
+
+| Option | How to launch |
+|---|---|
+| **NmrAnalyzerApp** (`.mlapp`) | Open `src/+nmr/+app/NmrAnalyzerApp.mlapp` in the MATLAB file browser and click Run |
+| **nmrAppProto** (uifigure prototype) | `addpath(genpath("src")); nmrAppProto` |
+
+Tabs: **Load → FID → Spectrum/Phase → Baseline → Peaks/Export**
+
+![NMR Analyzer App](docs/assets/app_gui.png)
+
+Design spec → [docs/app_designer_spec.md](docs/app_designer_spec.md)
+
+---
+
+## Use Cases
+
+### Batch conversion of a legacy Varian archive
+
+```matlab
+addpath(genpath("src"));
+
+fidDirs = dir("D:/archive/**/*.fid");           % find all .fid directories
+for k = 1:numel(fidDirs)
+    fidPath = fullfile(fidDirs(k).folder, fidDirs(k).name);
+    nmrData = nmr.io.loadVarian(fidPath);
+    nmrData = nmr.processing.applyWindow(nmrData, 'em', 'lb', 0.5);
+    nmrData = nmr.processing.doFFT(nmrData);
+    nmrData = nmr.processing.autoPhase(nmrData);
+    nmr.io.exportJson(nmrData, sprintf("result/batch/sample_%03d.json", k));
+end
+```
+
+### Metabolomics ML preprocessing (multi-vendor)
+
+```matlab
+addpath(genpath("src"));
+
+% Load and process Bruker dataset (swap loadBruker for loadVarian / loadJeol as needed)
+dirs = ["data/sample_A/1", "data/sample_B/1", "data/sample_C/1"];
+dataArr = arrayfun(@nmr.io.loadBruker, dirs, 'UniformOutput', false);
+dataArr = cellfun(@(d) nmr.processing.applyWindow(d, 'em'), dataArr, 'UniformOutput', false);
+dataArr = cellfun(@nmr.processing.doFFT,           dataArr, 'UniformOutput', false);
+dataArr = cellfun(@nmr.processing.autoPhase,       dataArr, 'UniformOutput', false);
+dataArr = cellfun(@nmr.processing.correctBaseline, dataArr, 'UniformOutput', false);
+
+T      = nmr.ml.buildFeatureMatrix([dataArr{:}]);   % uniform binning + PQN normalisation
+result = nmr.ml.runPCA(T);                           % scores, loadings, explained variance
+```
+
+---
+
+## Automation Levels
+
+NMR samples and experiment conditions vary widely; not all data can be processed with default
+settings. This tool defines three levels of automation so you know upfront what is needed:
+
+| Level | Meaning | Example experiments |
+|---|---|---|
+| 🟢 **Auto** | Works with defaults — no configuration needed | Standard ¹H (zg/zg30), ¹³C (s2pul), ¹⁹F, ¹⁵N |
+| 🟡 **Preset** | Requires experiment-type configuration — one `applyPreset` call (v0.14+) | Water-suppressed (presat / metnoesy / zgpr) |
+| 🔵 **Manual** | Requires data-specific parameters (integration regions, reference, etc.) | qNMR quantification, compound assignment |
+
+Preset catalog by experiment type → [`docs/preset_catalog.md`](docs/preset_catalog.md)
+
+### 🟡 Preset Example — Water-Suppressed
+
+```matlab
+% Water-suppressed (noesypr1d / metnoesy / presat / zgpr) — one line with applyPreset
+nmrData = nmr.io.loadBruker("path/to/bruker/1");
+nmrData = nmr.processing.applyPreset(nmrData, 'water_suppressed_1H');
+nmr.visualization.plotSpectrum1D(nmrData, 'YLimFraction', 0.1);
+```
+
+Scenario-by-scenario code examples → [`docs/scenario_validation.md`](docs/scenario_validation.md)
 
 ---
 
 ## Philosophy
 
-NMRデータは本来、長期的に再利用可能な研究資産である。
+NMR measurements are long-term research assets.
+Spectra collected years ago on older instruments should remain useful today,
+but they often end up locked in vendor-specific binary formats and become harder to access over time.
 
-しかし現実には、
-- ベンダー固有フォーマットに依存し
-- 専用ソフトウェアに縛られ
-- 時間とともに「読めないデータ」になる
+This project aims to **bring past measurement assets back into a usable state** for modern workflows.
 
-結果として、多くのNMRデータは
-「存在しているのに使えない」状態に置かれている。
+- **Vendor-independent** — unified API across Bruker, Varian, and JEOL
+- **Environment-independent** — runs on MATLAB Desktop or MATLAB Online without additional setup
+- **Future-proof** — `nmrData` struct is decoupled from any vendor binary format
 
----
+### Design Principles
 
-本プロジェクトは、この問題を解決するために存在する。
-
-**すべてのNMRデータを「読める状態」に戻すこと。**
-
-- ベンダーに依存しない
-- 環境構築に依存しない
-- 時代に依存しない
+- **Robustness over completeness** — Stability is prioritized over feature completeness
+- **Real data over synthetic assumptions** — Design decisions are grounded in real datasets
+- **No silent failure** — Anomalies are always reported
 
 ---
 
-## What This Is
+## Capability Matrix
 
-本プロジェクトは解析ツールではない。
+> Detailed compatibility matrix (vendor × nucleus × experiment × feature) → [`docs/compatibility_matrix.md`](docs/compatibility_matrix.md)
 
-**NMRデータを「使える状態」にするための基盤である。**
+### Supported Formats
 
-- マルチベンダー対応（JEOL / Bruker / Varian）
-- データの正規化（共通構造体 `nmrData`）
-- MATLAB Desktop / Online で動作（環境構築不要）
+| Format | 1D FID | 1D Spectrum | 2D | Notes |
+|---|:---:|:---:|:---:|---|
+| **Bruker** (TopSpin `fid`/`ser` + `acqus`) | ✅ | N/A¹ | ✅ | TopSpin 1.x–4.x / XWIN-NMR. GRPDLY auto-correction |
+| **Varian / Agilent** (`.fid` folder) | ✅ | N/A¹ | ✅ | VnmrJ / DD2. Multi-block averaging |
+| **JEOL Delta** (`.jdf` binary) | ✅ | N/A¹ | ✅ | Delta 5.x |
+| **JCAMP-DX** (`.jdx` / `.dx`) | ✅ | ✅ | ⚠️ | **AFFN + ASDF (SQZ/DIF/DUP). Only IUPAC official spec (JDX-7) ¹H / ¹³C supported. Vendor dialects ¹⁹F / ³¹P / ¹⁵N are frozen** |
+| **nmrML** (`.nmrML` XML) | ⚠️ | ⚠️ | ⬜ | Complex128/64. nmrCV mapping. Only nmrML spec-conformant test data verified; real instrument output not verified |
 
-解析・可視化・機械学習は、その上に成り立つ。
+> ¹ Vendor binaries contain only FID (raw data). FFT and beyond are re-run through this tool by design.
 
----
+### Supported Nuclei × Vendor
 
-## Design Principles
+| Nucleus | Bruker | Varian | JEOL | JCAMP-DX |
+|---|:---:|:---:|:---:|:---:|
+| **¹H** | ✅ | ✅ | ✅ | ⚠️ |
+| **¹³C** | ✅ | ✅ | ✅ | ⚠️ |
+| **¹⁹F** | ✅ | ✅ | ✅ | ⬜ |
+| **³¹P** | ✅ | ✅ | ✅ | ⬜ |
+| **¹⁵N** | ✅ | ✅ | 🚧 | ⬜ |
+| **¹¹B / ²H / ²⁹Si / ²³Na / ¹⁷O** | 🚧 | 🚧 | 🚧 | 🚧 |
 
-- **Robustness over completeness**
-  完璧さより、壊れないことを優先する
+> ✅ = verified with real data / ⚠️ = spec/test data only (real instrument output unverified) / ⬜ = implemented but unverified / 🚧 = Blocked (Data) — unblockable once data is available / ❄️ = frozen (design or dependency reasons)
+> **¹¹B / ²⁹Si**: Phase 1 data acquired. Phase 2–4 validation is a future task.
+> **⚠️ (JCAMP-DX)**: Only the IUPAC JDX-7 official test suite verified. Bruker / Varian / JEOL vendor-generated JCAMP-DX files not verified.
+> **⚠️ (nmrML)**: Only nmrML spec-conformant test data verified. Real instrument-exported nmrML files not verified (no column in nuclei table — see Formats table).
 
-- **Real data over synthetic assumptions**
-  実データを基準に設計する
+### Supported 2D Experiments × Vendor
 
-- **No silent failure**
-  異常は必ず検出する
+| Experiment | Bruker | Varian | JEOL |
+|---|:---:|:---:|:---:|
+| **COSY** | ✅ | ✅ | ✅ |
+| **DQF-COSY** | ✅ | 🚧 | ⬜ |
+| **TOCSY** | ✅ | ✅ | 🚧 |
+| **NOESY** | ✅ | ✅ | 🚧 |
+| **ROESY** | ✅ | ⬜ | ⬜ |
+| **HSQC** (¹H-¹³C) | ✅ | ✅ | ✅ |
+| **HMQC** | ✅ | ⬜ | ⬜ |
+| **HMBC** | ✅ | 🚧 | ✅ |
+| **¹⁵N-HSQC** | ✅ | ✅ | ⬜ |
+| **J-resolved** | ✅ | ⬜ | ⬜ |
+| **DEPT-HSQC** | ⚠️¹ | ⬜ | ⬜ |
+| **DOSY** | ✅ | ✅ | ✅ |
 
----
+> ¹ DEPT-HSQC: read and displayed. DEPT classification done. Integrated atlas planned.
+> ✅ = verified with real data / ⬜ = unverified (target for exploration) / 🚧 = Blocked (Data) (no verified raw FID in public DBs — data donations welcome → [CONTRIBUTING.md](CONTRIBUTING.md))
+> F1 detection mode: QF / TPPI / States / States-TPPI / Echo-AntiEcho all supported.
 
-## Why This Matters
+### Processing Features and Automation Levels
 
-NMRは日常的に使われる分析手法でありながら、
-データの再利用性は極めて低い。
+| Feature | 1D | 2D | Automation | Notes |
+|---|:---:|:---:|:---:|---|
+| **FFT** | ✅ | ✅ | 🟢 Auto | — |
+| **Window function** | ✅ | ✅ | 🟡 Preset | lb depends on nucleus (¹H: 0.3, ¹³C: 2.0, ¹⁹F: 1.0 Hz) |
+| **Zero-fill** | ✅ | ✅ | 🟢 Auto | factor=2 default |
+| **Auto phase correction** | ✅ | ✅ | 🟢/🟡 | Standard: Auto. Water-suppressed: Preset (method='abs') |
+| **Manual phase correction** | ✅ | ✅ | 🔵 Manual | Explicit ph0/ph1 |
+| **Baseline correction** | ✅ | ⬜ | 🟡 Preset | Method selection recommended (¹H → als, ¹³C → snip) |
+| **Peak detection** | ✅ | ✅² | 🟢/🟡 | Standard: Auto. Water-suppressed: excludeRegions required |
+| **Peak fitting** | ✅ | ⬜ | 🟡 Preset | Lorentzian/Voigt selection |
+| **ppm calibration** | ✅ | ✅ | 🔵 Manual | Reference compound required |
+| **SNR estimation** | ✅ | ⬜ | 🟢 Auto | Manual noise region improves accuracy |
+| **Integration** | ✅ | ⬜ | 🔵 Manual | ppm region specification required |
 
-本プロジェクトは、
+> ² 2D cross-peak detection (`detectCorrelations`) implemented.
+> 🟢 = works by default / 🟡 = experiment-type config needed / 🔵 = data-specific params needed
 
-- 古いデータの再解析
-- ベンダー横断での比較
-- バッチ処理・機械学習への接続
+### Analysis, Quantification, and ML
 
-を可能にする。
+| Feature | Status | Feature | Status |
+|---|:---:|---|:---:|
+| **qNMR internal standard** | ✅ | **PCA** | ✅ |
+| **GUM uncertainty** | ✅ | **PLS-DA** | ✅ |
+| **ICH Q2 validation** | ✅ | **T1/T2 relaxation fitting** | ✅ |
+| **2D cross-peak detection** | ✅ | **Feature extraction (binning/interp)** | ✅ |
+| **DEPT multiplicity classification** | ✅ | **Manual assignment management** | ✅ |
+| **DOSY diffusion coefficient fit** | ✅ | **DOSY 2D map visualization** | ✅ |
 
----
+> ML features (PCA/PLS-DA/binning) support **1D spectra only**.
 
-## Scope
+### Export
 
-日常的なNMR解析の大部分をカバーすることを目指す：
-
-- **1D**: ¹H, ¹³C — FFT・位相補正・ベースライン補正・ピーク検出・qNMR 定量
-- **2D**: COSY, HSQC, HMBC, J-resolved — 等高線プロット・投影
-- **Open Formats** (planned): JCAMP-DX (`.jdx`)・nmrML — オープンデータ交換規格の読込
-
-深い解析や特殊用途は対象外とし、拡張によって対応する。
-`nmrData` を「フォーマットハブ」として、ベンダーバイナリとオープン規格の両方を統一的に扱う。
-
-### Extensions (planned)
-
-| 拡張 | 領域 |
-|---|---|
-| Open Formats | JCAMP-DX / nmrML 読込・エクスポート |
-| ML | 統計解析・機械学習・メタボロミクス前処理 |
-| RDKit | 構造情報との統合 |
-| GNN | グラフニューラルネットワーク（研究用途） |
-
----
-
-## Current Status
-
-| 機能 | 状態 |
-|---|---|
-| マルチベンダーパーサー (1D + 2D) | ✅ |
-| FFT・位相補正・ベースライン補正 | ✅ |
-| 1D/2D 可視化 | ✅ |
-| qNMR 積分・定量 | ✅ |
-| 大規模検証 (354+ 実データ PASS, silent failure = 0) | ✅ |
-| App Designer GUI | 将来 |
-| MATLAB Web App Server 配信 | 将来 |
+JSON · PNG (300–600 DPI) · PDF (vector) · CSV · MAT — all ✅
 
 ---
 
 ## Key Features
 
-- **Vendor Agnostic**: JEOL (`.jdf`)、Bruker (`fid`/`ser` + `acqus`)、Varian (`.fid` フォルダ) を共通フォーマットで処理
-- **全パーサー実装済み**: 3 ベンダー × 1D/2D、共通構造体 `nmrData` への正規化済み
-- **Legacy Support**: サポート終了した旧 Varian/Agilent 製装置のデータを救済
-- **壊れ耐性**: 欠損パラメータ・truncated FID・endian 不一致等の異常データに対して silent failure 0 件
-- **大規模検証**: Bruker TopSpin 1.x–4.x / XWIN-NMR / JEOL Delta 5.x / Varian VnmrJ / DD2 の実データで検証済み
+- **Vendor Agnostic**: JEOL / Bruker / Varian processed through a unified `nmrData` struct
+- **Legacy Support**: Recovers data from discontinued Varian/Agilent instruments
+- **Fault Tolerance**: Zero silent failures for missing params, truncated FID, endian mismatch, etc.
+- **Large-Scale Validation**: 365+ real datasets (TopSpin 1.x–4.x, XWIN-NMR, Delta 5.x, VnmrJ, DD2)
+- **Open Format Hub**: JCAMP-DX / nmrML → `nmrData` → JSON. Vendor binaries and open formats unified
+
+### Known Limitations and Roadmap
+
+The following features are acknowledged but not currently being implemented.
+Contributions (data donation / Pull Requests) may unblock some of them.
+
+| Feature | Status | Reason |
+|---|---|---|
+| **DOSY analysis** | ✅ | Stejskal-Tanner single-exponential fit. Multi-component (CONTIN) planned |
+| **2D JCAMP-DX (NTUPLES)** | ✅ | IUPAC test suite 8/8 PASS |
+| **JEOL Arrayed FID (J-03)** | ✅ | T1/T2 arrayed FID (legacy Delta format) supported |
+| **¹¹B real-data validation** | 🚧 Blocked (Data) | No raw FID in public DBs (Phase I–VI survey done). Data donations welcome |
+| **²H / ²⁹Si / ²³Na validation** | 🚧 Blocked (Data) | No raw FID in public DBs. Instrument data required |
+| **Varian DQF-COSY / HMBC validation** | 🚧 Blocked (Data) | All public DBs searched (Zenodo / Figshare / Workbench / OSF / HMDB). No raw FID found. Data donations welcome |
+| **JEOL TOCSY / NOESY validation** | 🚧 Blocked (Data) | All public DBs searched (4985 chemserv entries, MRRC, Zenodo). No raw FID found. Data donations welcome |
+| **Bruker/JEOL JCAMP-DX dialects** | 🚧 Blocked (Data) | Vendor-specific sample data unavailable. Data donations welcome |
+| **2D nmrML / NP-MRD** | 🚧 Blocked (Data) | NP-MRD API not public. No raw 2D data available |
+| **RDKit structure integration** | ❄️ Frozen | Python dependency + large implementation cost. Collaborators needed |
+| **Deep Learning** | ❄️ Frozen | Training data collection is the barrier |
+
+> 🚧 = Blocked (Data) — unblockable once data is available. See [CONTRIBUTING.md](CONTRIBUTING.md) Wanted Data section.
+> ❄️ = Frozen (design, dependencies, or other reasons beyond data). ⬜ = in progress or planned.
+
+---
 
 ## Tech Stack
 
-- MATLAB R2024b+、Signal Processing Toolbox、Curve Fitting Toolbox
-- Python 3.11（特定処理のみ、`venv/` 隔離）
+- MATLAB R2025b, Signal Processing Toolbox, Curve Fitting Toolbox
+- Python 3.11 (specific tasks only, isolated in `venv/`)
 
 ## Directory Structure
 
 ```
 ProjectRoot/
-├─ main_nmr.m              # 単一フロント入口（セクション実行）
-├─ CLAUDE.md               # AI規約・アーキテクチャ・規約早見表
-├─ PLAN.md                 # マイルストーン管理
+├─ main_nmr.m              # Single entry point (section-by-section execution)
+├─ scripts/
+│   └─ quick_look.m        # Quick demo for first-time users
+├─ src/
+│   ├─ +nmr/               # NMR-specific logic (MATLAB packages)
+│   │   ├─ +io/            # Vendor parsers (nmr.io.loadVarian etc.)
+│   │   ├─ +processing/    # FFT, windowing, phase, baseline
+│   │   ├─ +visualization/ # Plot functions
+│   │   ├─ +app/           # App Designer GUI (NmrAnalyzerApp.mlapp)
+│   │   ├─ +pipeline/      # Orchestration, artifact creation
+│   │   └─ +util/          # Log helper (nmr.util.log)
+│   ├─ config/             # Config loader
+│   └─ util/               # Common utilities
+├─ tests/
+│   ├─ unit/               # matlab.unittest-based unit tests (1,485 tests)
+│   ├─ smoke/              # Real-data smoke tests
+│   └─ regression/         # Regression tests
+├─ data/                   # External NMR data (not tracked by Git)
+├─ result/                 # Run artifacts (not tracked by Git)
 ├─ config/
 │   └─ settings.example.json
-├─ src/
-│   ├─ +nmr/               # NMR 固有ロジック（MATLAB パッケージ）
-│   │   ├─ +io/            # ベンダー別パーサー (nmr.io.loadVarian 等)
-│   │   ├─ +processing/    # FFT・窓関数・位相補正・ベースライン補正
-│   │   ├─ +visualization/ # プロット関数
-│   │   ├─ +pipeline/      # オーケストレーション・成果物構築
-│   │   └─ +util/          # ログヘルパー (nmr.util.log)
-│   ├─ config/             # 設定ロード
-│   └─ util/               # ログヘルパー・共通ユーティリティ
-├─ data/
-│   ├─ external/           # 外部NMR実データ (Git非追跡)
-│   └─ list/               # サンプルデータリスト・マスタ情報
-├─ result/
-│   ├─ runs/               # 実行ごとの成果物 (Git非追跡)
-│   ├─ batch/              # バッチ実行成果物 (Git非追跡)
-│   └─ intermediate/       # 共有中間物 (Git非追跡)
-├─ tests/
-│   ├─ unit/               # matlab.unittest ベースの単体テスト
-│   ├─ smoke/              # 実データ依存スモークテスト
-│   ├─ regression/         # 代表 16 件の回帰テスト
-│   └─ batch/              # 全件バッチ検証スクリプト
-└─ docs/
-    ├─ quickstart.md
-    ├─ dev_history.md
-    ├─ nmr_data_spec.md    # nmrData 構造体仕様書
-    └─ release_process.md
-```
-
-## Quick Start
-
-詳細は [docs/quickstart.md](docs/quickstart.md) を参照。
-
-```matlab
-% 1. パス設定
-addpath(genpath("src"));
-
-% 2. 各ベンダーデータ読み込み
-nmrData = nmr.io.loadVarian("path/to/sample.fid");       % Varian
-nmrData = nmr.io.loadBruker("path/to/bruker/1");          % Bruker
-nmrData = nmr.io.loadJeol("path/to/sample.jdf");          % JEOL
-
-% 3. 1D処理パイプライン
-nmrData = nmr.processing.applyWindow(nmrData, 'em', 'lb', 0.3);
-nmrData = nmr.processing.doFFT(nmrData);
-nmr.visualization.plotSpectrum1D(nmrData);
+└─ docs/                   # Design specs, release notes
 ```
 
 ## Key Conventions
 
-- ロジックは `src/` 配下のみ。NMR固有ロジックは `src/+nmr/` パッケージ内に配置
-- 全パーサーの出力は共通構造体 `nmrData` に正規化する
-- 成果物は `result/runs/<YYYYMMDD_HHMMSS>/` に格納
-- `result/` はGit追跡しない（`.gitkeep` のみ）
-- ログは `nmr.util.log.info` / `.warn` / `.err` / `.progress` を使用（`fprintf` 禁止）
+- Logic only under `src/`. NMR-specific logic in `src/+nmr/` packages
+- All parser outputs normalized to the common `nmrData` struct
+- Artifacts saved to `result/runs/<YYYYMMDD_HHMMSS>/` (not Git-tracked)
+- Logging via `nmr.util.log.info` / `.warn` / `.err` / `.progress` (`fprintf` not used)
 
 ## Documents
 
-| ファイル | 内容 |
+| File | Contents |
 |---|---|
-| `PLAN.md` | マイルストーン・タスク管理 |
-| `docs/quickstart.md` | 実行手順・FAQ |
-| `docs/adr.md` | 設計決定記録 (ADR) |
-| `docs/nmr_data_spec.md` | `nmrData` 構造体仕様 |
-| `docs/release_process.md` | リリース手順 |
-| `docs/batch_validation.md` | バッチ検証結果・カバレッジ行列 |
-| `docs/data_inventory.md` | データ在庫・レジストリ管理 |
-| `docs/log_format.md` | ログ形式仕様 |
-| `docs/parser_investigation.md` | パーサーバグ調査 (M4.6) |
+| `docs/algorithm_guide.md` | Algorithm rationale and test validation strategy for all functions |
+| `docs/function_reference.md` | Full signatures and option lists for all functions |
+| `docs/function_catalog.md` | Compact function catalog (60 functions, all packages) |
+| `docs/test_catalog.md` | Test class catalog (50 classes, 1,485 tests) |
+| `docs/quickstart.md` | Step-by-step guide and FAQ |
+| `docs/compatibility_matrix.md` | Vendor × nucleus × experiment × feature detailed matrix |
 
 ---
 
@@ -212,30 +351,30 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for algorithm attributions.
 
 ## Data Policy
 
-**本リポジトリには NMR 生データは含まれていません。**
+**This repository contains no NMR raw data.**
 
-- `data/external/` は空で配布されます。ユーザー各自のデータを配置してください
-- MetaboLights / BMRB / HMDB 等の公開データベースから取得したデータの二次配布は行いません
-- 本ツールはデータを外部に送信しません
+- `data/external/` is distributed empty. Place your own data there.
+- Redistribution of data downloaded from MetaboLights / BMRB / HMDB etc. is not performed.
+- This tool does not transmit any data externally.
 
 ---
 
 ## Disclaimer & Support
 
-本プロジェクトは**個人の余暇活動**として開発・維持されています。
+This project is developed and maintained as a **personal side project**.
 
-- 学術研究・教育目的での利用を想定していますが、結果の正確性については利用者の責任で検証してください
-- サポートは best-effort です。応答に時間がかかる場合があります
-- 本ソフトウェアは「現状のまま」提供されます（MIT License の免責条項を参照）
+- Users are responsible for verifying the accuracy of results.
+- Support is best-effort. Response times may vary.
+- Provided "as-is" (see MIT License disclaimer).
 
 ---
 
 ## Contributing
 
-Issue での報告・リクエストを歓迎します。詳細は [CONTRIBUTING.md](CONTRIBUTING.md) を専参照ください。
+Issues and requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
-- **バグ報告**: 再現手順とMATLABバージョンを記載してください
-- **新ベンダー/実験タイプ対応**: 対象データの形式と公開データベースでの入手先（あれば）を記載してください
-- **解析手法リクエスト**: 実装してほしい処理・解析手法があれば Issue で提案してください
+- **Bug reports**: Include steps to reproduce and your MATLAB version.
+- **New vendor/experiment support**: Describe the format and a public database link if available.
+- **Analysis requests**: Open an Issue to propose new processing/analysis methods.
 
-Pull Request も歓迎しますが、事前に Issue で方針を相談してください。
+Pull Requests are welcome, but please discuss via Issue first.

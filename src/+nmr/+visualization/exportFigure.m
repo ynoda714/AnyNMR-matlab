@@ -26,6 +26,8 @@
 %
 % Returns:
 %   outPath - actual file path written (with correct extension appended if needed)
+%
+% See also: nmr.visualization.plotSpectrum1D, nmr.visualization.plotContour2D
 
     if nargin < 2 || isempty(outPath)
         error('nmr:visualization:exportFigure:noPath', ...
@@ -37,7 +39,7 @@
     end
 
     p = inputParser;
-    addParameter(p, 'Format', '', @(x) ischar(x) && ismember(lower(x), {'', 'png', 'pdf', 'csv'}));
+    addParameter(p, 'Format', '', @(x) (ischar(x) || isstring(x)) && ismember(lower(char(x)), {'', 'png', 'pdf', 'csv'}));
     addParameter(p, 'DPI',    300, @(x) isnumeric(x) && isscalar(x) && x > 0);
     addParameter(p, 'Style',  'default', @(x) ismember(lower(x), {'default','publication'}));
     parse(p, varargin{:});

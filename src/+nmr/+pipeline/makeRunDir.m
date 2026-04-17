@@ -16,6 +16,8 @@ function runDir = makeRunDir(varargin)
 %
 % CLAUDE.md rule: every execution creates exactly one new folder under
 %   result/runs/<YYYYMMDD_HHMMSS>/  and all artifacts are stored there.
+%
+% See also: nmr.pipeline.runReproduction
 
     p = inputParser;
     addParameter(p, 'Prefix', '',  @ischar);

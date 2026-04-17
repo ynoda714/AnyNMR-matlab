@@ -23,6 +23,10 @@ data/external/**
 !data/external/.gitkeep
 !data/external/README.md
 
+# ── DOSY raw NMR data (large binary; not distributed) ─────────────────
+data/dosy/**
+!data/dosy/.gitkeep
+
 # ── Synthetic test data (generated, not distributed) ───────────────────
 data/synthetic/**
 !data/synthetic/**/.gitkeep
