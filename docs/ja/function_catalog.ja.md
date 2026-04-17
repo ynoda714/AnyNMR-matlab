@@ -1,5 +1,7 @@
 # 関数カタログ — AnyNMR
 
+> 🇬🇧 [English](../function_catalog.md)
+
 > **60 関数** 7 パッケージ (v0.14.0)。  
 > 詳細な API シグネチャ・オプション一覧 → [function_reference.md](../function_reference.md)  
 > アルゴリズム根拠・テスト戦略 → [algorithm_guide.md](../algorithm_guide.md)

@@ -1,5 +1,7 @@
 # テストカタログ — AnyNMR
 
+> 🇬🇧 [English](../test_catalog.md)
+
 > **50 テストクラス** (`tests/unit/` 配下)。  
 > 合計: **1,420 PASS / 0 FAIL** (`TestReproduction` 除く)。  
 > `TestReproduction`: **15 件** (実データを使用したフルパイプライン統合テスト)。  
