@@ -10,6 +10,8 @@
 % Axes formulae (see docs/nmr_data_spec.md sec.3):
 %   hz  = linspace(sw_hz/2, -sw_hz/2, npts)
 %   ppm = hz / bf + ref_ppm
+%
+% See also: nmr.processing.setReference, nmr.util.detectVendor
 
     sw   = nmrData.params.sw_hz;
     npts = nmrData.params.npts;

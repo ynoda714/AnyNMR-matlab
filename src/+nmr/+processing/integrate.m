@@ -44,6 +44,8 @@ function nmrData = integrate(nmrData, regions, varargin)
 %                                       'method', 'simpson', ...
 %                                       'baselineCorr', true, ...
 %                                       'sensitivity', true);
+%
+% See also: nmr.processing.quantify, nmr.processing.pickPeaks
 
     % --- Precondition check ---
     if ~nmrData.proc.isFT
@@ -93,7 +95,7 @@ function nmrData = integrate(nmrData, regions, varargin)
     p = inputParser();
     p.addParameter('nH',          ones(1, nReg),         @(x) isnumeric(x) && numel(x) == nReg);
     p.addParameter('label',       repmat({''}, 1, nReg), @(x) iscellstr(x) && numel(x) == nReg); %#ok<ISCLSTR>
-    p.addParameter('method',      'trapz',               @(x) ischar(x) && ismember(lower(x), {'trapz','simpson'}));
+    p.addParameter('method',      'trapz',               @(x) (ischar(x) || isstring(x)) && ismember(lower(char(x)), {'trapz','simpson'}));
     p.addParameter('baselineCorr', false,                @(x) (islogical(x) || isnumeric(x)) && isscalar(x));
     p.addParameter('sensitivity',  false,                @(x) (islogical(x) || isnumeric(x)) && isscalar(x));
     p.parse(varargin{:});

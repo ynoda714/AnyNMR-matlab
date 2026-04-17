@@ -9,6 +9,9 @@
 %
 % Output:
 %   nmrData - Standard nmrData structure (see docs/nmr_data_spec.md)
+%
+% See also: nmr.io.loadBruker, nmr.io.loadJeol, nmr.io.loadJcampDx,
+%           nmr.io.loadNmrMl, nmr.io.validateNmrData
 
     dataPath = char(dataPath);
 
@@ -40,21 +43,28 @@
     % --- Build nmrData structure ---
     nComplexPts = params.np / 2;
 
+    % --- Detect DOSY array experiment (must precede 2D detection) ---
+    % Varian DOSY: procpar 'array' contains 'gzlvl1'.
+    % Each block in the fid corresponds to one gradient level.
+    isDOSY = isVarianDOSY(params);
+    if isDOSY
+        nmr.util.log.debug('Varian DOSY detected: array=%s, nblocks=%d', ...
+            params.array, fileHeader.nblocks);
+    end
+
     % --- Detect 2D (P11: fix dead-code in is2D condition) ---
     % True 2D requires: ni > 1 (independent t1 increments) AND sw1 present.
     % nblocks > 1 alone only indicates averaging or array experiments (1D).
-    % Previous condition `(nblocks > 1) && (ni > 1 || nblocks > 1)` had dead
-    % code: the inner `|| nblocks > 1` is always true when the outer condition
-    % holds, so `ni > 1` was never checked.
+    % DOSY experiments (isDOSY=true) are excluded from 2D spectral classification.
     ni = 1;
     if isfield(params, 'ni') && params.ni > 1
         ni = params.ni;
     end
     sw1_present = isfield(params, 'sw1') && params.sw1 > 0;
-    is2D = (ni > 1) && sw1_present;
+    is2D = (ni > 1) && sw1_present && ~isDOSY;
 
-    % Warn explicitly when nblocks > 1 but not classified as 2D.
-    if ~is2D && fileHeader.nblocks > 1
+    % Warn explicitly when nblocks > 1 but not classified as 2D or DOSY.
+    if ~is2D && ~isDOSY && fileHeader.nblocks > 1
         nmr.util.log.warn( ...
             'Varian: nblocks=%d but ni=%d (no 2D indicator); treating as 1D averaging/array experiment.', ...
             fileHeader.nblocks, ni);
@@ -63,7 +73,8 @@
     % For averaging/array experiments (1D, nblocks > 1): sum blocks into a
     % single FID column. Signal averaging returns the sum-of-accumulations
     % FID; array experiments keep consistent 1D nmrData shape.
-    if ~is2D && fileHeader.nblocks > 1
+    % DOSY experiments: keep all blocks as separate columns (do NOT sum).
+    if ~is2D && ~isDOSY && fileHeader.nblocks > 1
         fidData = sum(fidData, 2);   % (nComplexPts x 1)
         nmr.util.log.info( ...
             'Varian: %d blocks summed into 1D FID (averaging/array experiment).', ...
@@ -71,8 +82,8 @@
     end
 
     % raw
-    nmrData.raw.fid     = fidData;      % (nComplexPts x nblocks) for 2D, (nComplexPts x 1) for 1D
-    nmrData.raw.dim     = 1 + is2D;     % 1 or 2
+    nmrData.raw.fid     = fidData;      % (nComplexPts x nblocks) for 2D/DOSY, (nComplexPts x 1) for 1D
+    nmrData.raw.dim     = 1 + (is2D || isDOSY);  % 2 for 2D or DOSY, 1 for 1D
     nmrData.raw.time    = linspace(0, params.at, nComplexPts)';
     nmrData.raw.nblocks = fileHeader.nblocks;
     nmrData.raw.ntraces = fileHeader.ntraces;
@@ -144,17 +155,37 @@
             ni_f1  = nblocks;
         end
 
+        % Determine F1 nucleus and carrier frequency.
+        % For most Varian 2D heteronuclear experiments:
+        %   1H-13C HSQC: F1=C13 via dn / dfrq
+        %   1H-15N HSQC: F1=N15 via dn2 / dfrq2  (dn=C13 is decoupler only)
+        %
+        % Detect 15N indirect channel: dn2='N15' AND dfrq2/sfrq within 15N
+        % gyromagnetic-ratio range (10.1365/267.522 ≈ 0.1013, ±5% tolerance).
         f1Nucleus = '';
-        if isfield(params, 'dn')
-            f1Nucleus = normalizeNucleus(params.dn);
+        f1Freq    = params.sfrq;  % default (homonuclear)
+        is15N_f1  = false;
+        if isfield(params, 'dn2') && (ischar(params.dn2) || isstring(params.dn2)) && ~isempty(params.dn2) && ...
+                isfield(params, 'dfrq2') && params.dfrq2 > 0 && params.sfrq > 0
+            ratio = params.dfrq2 / params.sfrq;
+            if ratio > 0.096 && ratio < 0.107
+                is15N_f1 = true;
+            end
+        end
+
+        if is15N_f1
+            f1Nucleus = normalizeNucleus(params.dn2);
+            f1Freq    = params.dfrq2;
+        else
+            if isfield(params, 'dn')
+                f1Nucleus = normalizeNucleus(params.dn);
+            end
+            if isfield(params, 'dfrq') && params.dfrq > 0
+                f1Freq = params.dfrq;
+            end
         end
         if isempty(f1Nucleus)
             f1Nucleus = nmrData.params.nucleus;
-        end
-
-        f1Freq = params.sfrq;  % default (homonuclear)
-        if isfield(params, 'dfrq') && params.dfrq > 0
-            f1Freq = params.dfrq;
         end
 
         sw1Hz = params.sw1;
@@ -166,7 +197,21 @@
         nmrData.params.ni_f1      = ni_f1;     % unique t1 increments
         nmrData.params.nucleus_f1 = f1Nucleus;
         nmrData.params.fnmode_f1  = fnmode;
-        nmrData.params.ref_ppm_f1 = 0;
+
+        % F1 ppm referencing (analogous to F2 ref_ppm):
+        %   'reffrq1' stores TMS reference frequency for F1 (MHz).
+        %   ref_ppm_f1 = (f1Freq - reffrq1) / f1Freq * 1e6
+        %   Guard: within 1% of f1Freq (covers all realistic nuclei up to ~10000 ppm).
+        refKey1 = 'reffrq1';
+        if is15N_f1 && isfield(params, 'reffrq2') && params.reffrq2 > 0 && ...
+                abs(f1Freq - params.reffrq2) / f1Freq < 0.01
+            nmrData.params.ref_ppm_f1 = (f1Freq - params.reffrq2) / f1Freq * 1e6;
+        elseif isfield(params, refKey1) && params.(refKey1) > 0 && ...
+                abs(f1Freq - params.(refKey1)) / f1Freq < 0.01
+            nmrData.params.ref_ppm_f1 = (f1Freq - params.(refKey1)) / f1Freq * 1e6;
+        else
+            nmrData.params.ref_ppm_f1 = 0;
+        end
 
         nmrData.raw.time2 = linspace(0, atF1, ni_f1)';
 
@@ -195,6 +240,11 @@
         nmrData.info.sample = params.sample;
     end
     nmrData.info.orig_header = params;
+
+    % --- Attach DOSY parameters when gradient array is detected ---
+    if isDOSY
+        nmrData = attachVarianDosyParams(nmrData, params, fileHeader.nblocks);
+    end
 
     % --- Validate output ---
     nmr.io.validateNmrData(nmrData);
@@ -386,4 +436,73 @@ function std = normalizeNucleus(vnNucleus)
     else
         std = vnNucleus;
     end
+end
+
+%% ====================================================================
+%  isVarianDOSY - Detect if the experiment is a DOSY array
+%  ====================================================================
+function result = isVarianDOSY(params)
+% Return true if procpar 'array' parameter contains 'gzlvl1',
+% indicating a gradient-arrayed DOSY experiment.
+    result = false;
+    if ~isfield(params, 'array')
+        return;
+    end
+    arrayVal = params.array;
+    if ischar(arrayVal) || isstring(arrayVal)
+        result = contains(lower(char(arrayVal)), 'gzlvl1');
+    elseif iscell(arrayVal)
+        result = any(cellfun(@(s) contains(lower(s), 'gzlvl1'), arrayVal));
+    end
+end
+
+%% ====================================================================
+%  attachVarianDosyParams - Set DOSY fields from procpar
+%  ====================================================================
+function nmrData = attachVarianDosyParams(nmrData, params, nBlocks)
+% Populate nmrData.raw.grad, params.dosy_delta, params.dosy_Delta
+% from procpar fields:
+%   gzlvl1   - gradient levels (DAC units, array of nGrad values)
+%   DAC_to_G - calibration constant (G/cm per DAC unit)
+%   gt1      - gradient pulse width = little delta (s)
+%   del      - diffusion delay = big Delta (s)
+%
+% Gradient conversion: T/m = gzlvl1 * DAC_to_G * 0.01
+
+    if ~isfield(params, 'gzlvl1')
+        nmr.util.log.warn('Varian DOSY: gzlvl1 not found in procpar; DOSY params not set');
+        return;
+    end
+
+    gradDac = double(params.gzlvl1(:));  % column vector, DAC units
+
+    % DAC_to_G calibration: G/cm per DAC unit
+    dacToG = 1.0;
+    if isfield(params, 'DAC_to_G') && params.DAC_to_G > 0
+        dacToG = params.DAC_to_G;
+    end
+
+    % DAC -> G/cm -> T/m  (1 G/cm = 0.01 T/m)
+    nmrData.raw.grad = gradDac * dacToG * 0.01;
+
+    if numel(gradDac) ~= nBlocks
+        nmr.util.log.warn( ...
+            'Varian DOSY: gzlvl1 has %d values but nblocks=%d; using gzlvl1 values', ...
+            numel(gradDac), nBlocks);
+    end
+
+    % little delta: gradient pulse width
+    if isfield(params, 'gt1')
+        nmrData.params.dosy_delta = params.gt1;  % s
+    end
+
+    % big Delta: diffusion delay
+    if isfield(params, 'del')
+        nmrData.params.dosy_Delta = params.del;  % s
+    end
+
+    nmr.util.log.debug( ...
+        'Varian DOSY: nGrad=%d, gradRange=[%.4f, %.4f] T/m, delta=%.4f s, Delta=%.4f s', ...
+        numel(nmrData.raw.grad), min(nmrData.raw.grad), max(nmrData.raw.grad), ...
+        nmrData.params.dosy_delta, nmrData.params.dosy_Delta);
 end

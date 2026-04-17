@@ -309,6 +309,35 @@ classdef TestPlotContour2D < matlab.unittest.TestCase
 
     end
 
+    % ==================================================================
+    %  Phase 4: F1 projection background (Bug-P4-01)
+    % ==================================================================
+    methods (Test)
+
+        function testF1ProjectionHasTransparentBackground(testCase)
+            % Bug-P4-01 regression: axF1 must have Color='none' so that
+            % the central axes (axC) Y-axis tick labels (F1 ppm values)
+            % are not hidden by the projection panel's white background.
+            [~, fig] = nmr.visualization.plotContour2D(testCase.Data2D, ...
+                'Visible','off', 'Interactive',false);
+            allAx = findall(fig, 'Type', 'axes');
+            % axF1 is the only axes with both XDir='reverse' and
+            % YDir='reverse' and empty XTickLabel
+            f1Found = false;
+            for k = 1:numel(allAx)
+                ax = allAx(k);
+                if strcmp(ax.XDir,'reverse') && strcmp(ax.YDir,'reverse') && ...
+                        isempty(ax.XTickLabel)
+                    testCase.verifyEqual(ax.Color, 'none', ...
+                        'F1 projection axes Color must be ''none'' (Bug-P4-01).');
+                    f1Found = true;
+                end
+            end
+            testCase.verifyTrue(f1Found, 'F1 projection axes not found.');
+        end
+
+    end
+
 end   % classdef
 
 

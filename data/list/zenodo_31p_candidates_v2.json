@@ -1,0 +1,93 @@
+{
+  "query": "31P NMR raw FID",
+  "candidates": [
+    {
+      "zenodo_id": 17368767,
+      "doi": "10.5281/zenodo.17368767",
+      "title": "Stereoconvergent Photo-Biocatalytic Cascade to Optically Enriched Amines from Racemic Carboxylic Aci",
+      "vendor": "unknown",
+      "has_procpar": false,
+      "has_fid_file": true,
+      "has_zip": true,
+      "has_acqus": false,
+      "file_names": [
+        "FAIR data for Stereoconvergent Photo-Biocatalytic Cascade to Optically Enriched Amines from Racemic Carboxylic Acids (NMR-FID).zip",
+        "FAIR data for Stereoconvergent Photo-Biocatalytic Cascade to Optically Enriched Amines from Racemic Carboxylic Acids (HPLC).zip"
+      ],
+      "score": 2
+    },
+    {
+      "zenodo_id": 17952686,
+      "doi": "10.5281/zenodo.17952686",
+      "title": "Ilm-NMR-P31",
+      "vendor": "unknown",
+      "has_procpar": false,
+      "has_fid_file": false,
+      "has_zip": true,
+      "has_acqus": false,
+      "file_names": [
+        "xyz_nmr_data.zip",
+        "SDFs.zip",
+        "Ilm-NMR-P31.rda",
+        "Ilm-NMR-P31.sdf",
+        "Ilm-NMR-P31.csv"
+      ],
+      "score": 2
+    },
+    {
+      "zenodo_id": 10420375,
+      "doi": "10.5281/zenodo.10420375",
+      "title": "Real-time influence of intracellular acidification and Na+/H+ exchanger inhibition on in-cell pyruva",
+      "vendor": "unknown",
+      "has_procpar": false,
+      "has_fid_file": false,
+      "has_zip": true,
+      "has_acqus": false,
+      "file_names": [
+        "Dataset and guide.zip",
+        "2023 Shaul NMR Biomed Supporting Info.pdf",
+        "2023 Shaul NMR Biomed intracellular acidifiaction NHE1 inhibitor.pdf"
+      ],
+      "score": 2
+    },
+    {
+      "zenodo_id": 14386563,
+      "doi": "10.5281/zenodo.14386563",
+      "title": "Data for: Catalytic Photothermal Hydrogenation of Carbon Dioxide to Liquid Fuels using Pt/GaN prepar",
+      "vendor": "unknown",
+      "has_procpar": false,
+      "has_fid_file": false,
+      "has_zip": true,
+      "has_acqus": false,
+      "file_names": [
+        "Solution NMR.zip",
+        "13C Labelling Experiments.zip",
+        "Solide-State NMR.zip",
+        "STEM.zip",
+        "STEM_EDX_Pt:GaN_Catalyst_After_Catalysis.zip",
+        "pXRD.zip",
+        "Readme.txt",
+        "XPS.zip",
+        "STEM_EDX_PtGaN_Catalyst_Before_Catalysis.zip",
+        "BET.zip"
+      ],
+      "score": 2
+    },
+    {
+      "zenodo_id": 10252973,
+      "doi": "10.5281/zenodo.10252973",
+      "title": "The metabolic representation of ischemia in rat brain slices: A hyperpolarized 13 C magnetic resonan",
+      "vendor": "unknown",
+      "has_procpar": false,
+      "has_fid_file": false,
+      "has_zip": true,
+      "has_acqus": false,
+      "file_names": [
+        "2021 Shaul NMR Biomed stroke Supporting Information.pdf",
+        "Dataset and guide.zip",
+        "2021 Shaul NMR Biomed stroke.pdf"
+      ],
+      "score": 2
+    }
+  ]
+}

@@ -41,6 +41,8 @@
 % Checks struct keys (2D):
 %   .loaded, .processed, .has_signal, .f2_range_ok, .f1_range_ok,
 %   .f2_min, .f2_max, .f1_min, .f1_max
+%
+% See also: nmr.pipeline.makeRunDir
 
     p = inputParser;
     addParameter(p, 'OutputDir', '',    @ischar);

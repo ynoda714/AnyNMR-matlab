@@ -23,6 +23,8 @@ function fig = plotQNMR(nmrData, varargin)
 %
 % Examples:
 %   fig = nmr.visualization.plotQNMR(nmrData, 'Title', 'Rutin qNMR');
+%
+% See also: nmr.processing.quantify, nmr.visualization.exportFigure
 
     % --- Precondition checks ---
     if ~nmrData.proc.isFT

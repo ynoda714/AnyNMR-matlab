@@ -83,4 +83,185 @@ classdef TestValidateNmrData < matlab.unittest.TestCase
             testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
         end
     end
+
+    %% --- ADR-025: spectrum input mode ---
+    methods (Test)
+        function testSpectrumInputModeNoError(testCase)
+            % proc.isFT=true + raw.fid=[] = spectrum input mode; must pass
+            npts = 64;
+            ppm  = linspace(10, 0, npts)';
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.raw.fid      = [];
+            d.raw.time     = [];
+            d.proc.isFT    = true;
+            d.spec.data    = complex(randn(npts,1));
+            d.spec.ppm     = ppm;
+            d.spec.hz      = ppm * 400.0;
+            d.params.npts  = npts;
+            testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
+        end
+
+        function testSpectrumInputModeMissingSpecData(testCase)
+            % Spectrum input mode without spec.data must throw
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.raw.fid   = [];
+            d.raw.time  = [];
+            d.proc.isFT = true;
+            d.params.npts = npts;
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:specDataMissing');
+        end
+
+        function testSpectrumInputModeMissingSpecPpm(testCase)
+            % Spectrum input mode without spec.ppm must throw
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.raw.fid      = [];
+            d.raw.time     = [];
+            d.proc.isFT    = true;
+            d.spec.data    = complex(randn(npts,1));
+            d.params.npts  = npts;
+            if isfield(d, 'spec') && isfield(d.spec, 'ppm')
+                d.spec = rmfield(d.spec, 'ppm');
+            end
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:specPpmMissing');
+        end
+
+        function testSpectrumInputModeNptsMismatch(testCase)
+            % numel(spec.data) must match params.npts in spectrum input mode
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.raw.fid      = [];
+            d.raw.time     = [];
+            d.proc.isFT    = true;
+            d.spec.data    = complex(randn(npts+10, 1));  % wrong size
+            d.spec.ppm     = linspace(10, 0, npts)';
+            d.spec.hz      = d.spec.ppm * 400.0;
+            d.params.npts  = npts;
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:nptsSpectrum');
+        end
+
+        function testSpectrumInputModeNoSpecField(testCase)
+            % Spectrum input mode: spec field itself absent → specDataMissing
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.raw.fid   = [];
+            d.raw.time  = [];
+            d.proc.isFT = true;
+            d.params.npts = npts;
+            % Remove spec entirely (makeNmrData does not create spec, so just
+            % ensure it's not present)
+            if isfield(d, 'spec')
+                d = rmfield(d, 'spec');
+            end
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:specDataMissing');
+        end
+    end
+
+    %% --- ADR-026: extended vendor validation ---
+    methods (Test)
+        function testJcampDxVendorAccepted(testCase)
+            % info.vendor='JCAMP-DX' must be valid
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.info.vendor = 'JCAMP-DX';
+            testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
+        end
+
+        function testNmrMlVendorAccepted(testCase)
+            % info.vendor='nmrML' must be valid
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.info.vendor = 'nmrML';
+            testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
+        end
+
+        function testUnknownVendorRejected(testCase)
+            % info.vendor with unknown value must throw
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.info.vendor = 'SomeUnknownVendor';
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:unknownVendor');
+        end
+
+        function testOrigVendorCharAccepted(testCase)
+            % info.orig_vendor as char must pass
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.info.vendor       = 'JCAMP-DX';
+            d.info.orig_vendor  = 'SDBS';
+            testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
+        end
+
+        function testOrigVendorNonCharRejected(testCase)
+            % info.orig_vendor must be char; numeric must throw
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.info.vendor       = 'JCAMP-DX';
+            d.info.orig_vendor  = 123;   % wrong type
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:origVendorType');
+        end
+    end
+
+    %% --- ADR-027: assignments validation ---
+    methods (Test)
+        function testValidAssignmentsNoError(testCase)
+        % validateNmrData must accept a correctly structured assignments array.
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.assignments(1).peak_id    = 'ppm_3.45';
+            d.assignments(1).atom_label = 'H3a';
+            d.assignments(1).source     = 'manual';
+            d.assignments(1).notes      = '';
+            testCase.verifyWarningFree(@() nmr.io.validateNmrData(d));
+        end
+
+        function testAssignmentsMissingFieldErrors(testCase)
+        % validateNmrData must throw when a required assignments field is absent.
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.assignments(1).peak_id    = 'ppm_3.45';
+            d.assignments(1).atom_label = 'H3a';
+            d.assignments(1).source     = 'manual';
+            % 'notes' is intentionally omitted
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:assignmentsMissingField');
+        end
+
+        function testAssignmentsWrongFieldTypeErrors(testCase)
+        % validateNmrData must throw when an assignments field has wrong type (non-char).
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.assignments(1).peak_id    = 'ppm_3.45';
+            d.assignments(1).atom_label = 'H3a';
+            d.assignments(1).source     = 42;  % numeric instead of char (ADR-027 violation)
+            d.assignments(1).notes      = '';
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:assignmentsFieldType');
+        end
+
+        function testAssignmentsSecondEntryCorruptErrors(testCase)
+        % validateNmrData must scan ALL entries; a corrupt second entry must trigger an error.
+            npts = 64;
+            d    = testCase.makeNmrData('1H', 400.0, 4000.0, npts);
+            d.assignments(1).peak_id    = 'ppm_3.45';
+            d.assignments(1).atom_label = 'H3a';
+            d.assignments(1).source     = 'manual';
+            d.assignments(1).notes      = '';
+            d.assignments(2).peak_id    = 'ppm_7.24';
+            d.assignments(2).atom_label = 'Ph';
+            d.assignments(2).source     = 'manual';
+            d.assignments(2).notes      = '';
+            % Corrupt the second entry: wrong type for 'source'
+            d.assignments(2).source = 0;
+            testCase.verifyError(@() nmr.io.validateNmrData(d), ...
+                'nmr:validate:assignmentsFieldType');
+        end
+    end
 end

@@ -251,6 +251,66 @@ classdef TestRunPCA < matlab.unittest.TestCase
     end
 
     % ============================================================
+    %  S-11 Phase 3: 追加テスト
+    % ============================================================
+    methods (Test)
+
+        function testPCA_numComponents_3(testCase)
+            % NumComponents=3 → nComp=3, score が N×3 (S-11 Phase 2 で 3 成分使用)
+            result = nmr.ml.runPCA(testCase.TwoGroup, 'NumComponents', 3);
+            testCase.verifyEqual(result.nComp, 3);
+            testCase.verifyEqual(size(result.score, 1), result.N);
+            testCase.verifyEqual(size(result.score, 2), 3);
+        end
+
+        function testPCA_ppm_matchesBinCenters(testCase)
+            % .ppm フィールドが buildFeatureMatrix の bin_centers に一致する (E2E)
+            % S-11 では ppmAxis = T.Properties.UserData.bin_centers として使用した
+            result = nmr.ml.runPCA(testCase.TwoGroup);
+            bc = testCase.TwoGroup.Properties.UserData.bin_centers;
+            testCase.verifyEqual(result.ppm, bc, 'AbsTol', 1e-12, ...
+                'runPCA.ppm が buildFeatureMatrix.bin_centers と一致しません');
+        end
+
+        function testPCA_cumExplained_lastMatchesSum(testCase)
+            % cum_explained(end) == sum(explained) (理論値)
+            result = nmr.ml.runPCA(testCase.TwoGroup);
+            testCase.verifyEqual(result.cum_explained(end), sum(result.explained), ...
+                'AbsTol', 1e-9, ...
+                'cum_explained の最終値が explained の合計と一致しません');
+        end
+
+        function testPCA_10samples_nComp(testCase)
+            % 10 サンプル入力: N=10, nComp=min(N-1, nFeatures)=min(9,100)=9
+            % S-11 Phase 2 で 10 サンプル × 501 bins で PCA を実行した
+            arr10 = [];
+            for k = 1:5
+                arr10 = [arr10, testCase.makeSynth(200, '1H', 'Synthetic', sprintf('A%d',k))]; %#ok<AGROW>
+            end
+            for k = 1:5
+                arr10 = [arr10, testCase.makeSynth(1600, '1H', 'Bruker', sprintf('B%d',k))]; %#ok<AGROW>
+            end
+            T10 = nmr.ml.buildFeatureMatrix(arr10, ...
+                'PpmRange', testCase.PpmRng, 'BinWidth', 0.05, ...
+                'Normalize', 'none', 'IncludeMeta', false);
+            result = nmr.ml.runPCA(T10);
+            testCase.verifyEqual(result.N, 10, '10 サンプルで N=10 になりません');
+            testCase.verifyEqual(result.nComp, 9, ... % min(N-1=9, nFeat=100)=9
+                sprintf('nComp が期待値 9 でありません (実際: %d)', result.nComp));
+        end
+
+        function testPCA_explainedLengthMatchesNComp(testCase)
+            % NumComponents=2 を指定したとき result.explained の長さが nComp=2 に等しい (P4-01 fix)
+            result = nmr.ml.runPCA(testCase.TwoGroup, 'NumComponents', 2);
+            testCase.verifyEqual(numel(result.explained), result.nComp, ...
+                'result.explained の長さが nComp と一致しません');
+            testCase.verifyEqual(numel(result.cum_explained), result.nComp, ...
+                'result.cum_explained の長さが nComp と一致しません');
+        end
+
+    end
+
+    % ============================================================
     %  ヘルパー
     % ============================================================
     methods (Static)

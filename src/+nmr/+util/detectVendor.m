@@ -5,12 +5,16 @@
 %   vendor = nmr.util.detectVendor('path/to/data');
 %
 % Returns:
-%   vendor - 'Varian', 'Bruker', 'JEOL', or '' (unknown)
+%   vendor - 'Varian', 'Bruker', 'JEOL', 'JCAMP-DX', 'nmrML', or '' (unknown)
 %
 % Detection rules (checked in order):
-%   Varian : folder name ends with .fid AND contains 'fid' + 'procpar'
-%   JEOL   : path is a file ending with .jdf
-%   Bruker : folder contains 'acqus' (with or without 'fid')
+%   JEOL     : path is a file ending with .jdf
+%   JCAMP-DX : path is a file ending with .jdx or .dx
+%   nmrML    : path is a file ending with .nmrML
+%   Varian   : folder name ends with .fid AND contains 'fid' + 'procpar'
+%   Bruker   : folder contains 'acqus' (with or without 'fid')
+%
+% See also: nmr.io.loadBruker, nmr.io.loadVarian, nmr.io.loadJeol
 
     dataPath = char(dataPath);
     vendor = '';
@@ -20,6 +24,10 @@
         [~, ~, ext] = fileparts(dataPath);
         if strcmpi(ext, '.jdf')
             vendor = 'JEOL';
+        elseif strcmpi(ext, '.jdx') || strcmpi(ext, '.dx') || strcmpi(ext, '.jcamp')
+            vendor = 'JCAMP-DX';
+        elseif strcmpi(ext, '.nmrML')
+            vendor = 'nmrML';
         end
         return;
     end

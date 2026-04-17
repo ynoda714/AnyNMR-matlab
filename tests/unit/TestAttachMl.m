@@ -254,6 +254,37 @@ classdef TestAttachMl < matlab.unittest.TestCase
     end
 
     % =========================================================================
+    % S-11 Phase 3: ループパターン検証
+    % =========================================================================
+    methods (Test)
+
+        function testLoopPattern_multipleScores_persisted(tc)
+            % S-11 Phase 2 で使用したパターンの模擬:
+            %   for k = 1:N
+            %     nd = nmrDataArray(k);
+            %     nd = nmr.ml.attachMl(nd, struct('pca_score', score(k,:)));
+            %     nmrDataArray(k).ml = nd.ml;
+            %   end
+            % スカラー変数経由で設定した ml フィールドが配列に正しく反映されることを確認する
+            n = 3;
+            scores = [1.1, -0.5; 2.2, 0.3; -0.7, 1.8];  % 3×2 スコア行列
+            nmrArr = repmat(tc.makeMinimalNmrData(), 1, n);
+            for k = 1:n
+                nd = nmrArr(k);
+                nd = nmr.ml.attachMl(nd, struct('pca_score', scores(k,:)));
+                nmrArr(k).ml = nd.ml;
+            end
+            for k = 1:n
+                tc.verifyTrue(isfield(nmrArr(k).ml, 'pca_score'), ...
+                    sprintf('サンプル %d の ml.pca_score が設定されていません', k));
+                tc.verifyEqual(nmrArr(k).ml.pca_score, scores(k,:), 'AbsTol', 1e-12, ...
+                    sprintf('サンプル %d の pca_score 値が一致しません', k));
+            end
+        end
+
+    end
+
+    % =========================================================================
     % エラーテスト
     % =========================================================================
     methods (Test)

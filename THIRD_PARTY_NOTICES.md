@@ -81,4 +81,51 @@ references only.
 
 ---
 
-*This file was last updated: 2026-03-29*
+---
+
+### DOSY Reference Algorithm — das_dosy_mn.m / linear_dosy_mn.m
+
+- **Located in**: `tools/reference/das_dosy_mn.m`, `tools/reference/linear_dosy_mn.m`
+- **License**: Creative Commons Attribution 4.0 International (CC BY 4.0)
+- **Source**: Zenodo record 12170718
+  https://doi.org/10.5281/zenodo.12170718
+- **Authors**: Snyder, D. A. et al. (William Paterson University)
+- **Title**: "Application of CoLD-CoP to Detecting Competitively and Cooperatively Binding
+  Ligands — MATLAB scripts for DOSY processing"
+- **Used in**: Placed in `tools/reference/` as algorithm reference only.
+  AnyNMR's `fitDOSY.m` / `nmrData.dosy` implementation is an independent reimplementation
+  that conforms to the `nmrData` specification (ADR-030).
+  Any code inspired by these scripts is annotated with
+  `% cf. Snyder et al., doi:10.5281/zenodo.12170718`.
+
+---
+
+### DOSY Reference Dataset — Zenodo 16756131
+
+- **Located in**: `data/external/23/` (registered as `DOSY_B002`)
+- **License**: Creative Commons Attribution 4.0 International (CC BY 4.0)
+- **Source**: Zenodo record 16756131
+  https://doi.org/10.5281/zenodo.16756131
+- **Authors**: LAMEIRAS, Pedro (Université de Reims Champagne-Ardenne, 2025)
+- **Title**: "Eutectic point determination using lock-free ¹H and ¹³C NMR self-diffusion
+  experiments in NADES (Natural Deep Eutectic Solvents)"
+- **Used in**: Smoke / regression testing of `loadBruker.m` DOSY mode.
+
+---
+
+### DOSY Reference Dataset — Zenodo 12170718 (CoLD-CoP raw data)
+
+- **Located in**: `data/external/CompetitiveCooperative_CoLD_CoP_for_archiving/`
+  (registered as `DOSY_B003` – `DOSY_B008`)
+- **License**: Creative Commons Attribution 4.0 International (CC BY 4.0)
+- **Source**: Zenodo record 12170718
+  https://doi.org/10.5281/zenodo.12170718
+- **Authors**: Snyder, D. A. et al. (William Paterson University)
+- **Title**: "Application of CoLD-CoP to Detecting Competitively and Cooperatively Binding
+  Ligands — Bruker DOSY raw data (Lysozyme/NAG and Tyrosinase/HCCA systems)"
+- **Used in**: Smoke / regression testing of `loadBruker.m` DOSY mode.
+  Subsets with actual raw FID/SER are marked `pass`; NMRPipe-only subsets are `skip`.
+
+---
+
+*This file was last updated: 2026-04-04*

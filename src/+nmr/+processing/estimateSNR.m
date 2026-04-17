@@ -29,6 +29,8 @@ function nmrData = estimateSNR(nmrData, varargin)
 %   - Operates on real(spec.data)
 %   - SNR threshold is nucleus-aware: 1H=10, 13C=5, others=3
 %   - proc.snr is for diagnostic use only (not amplitude-normalised)
+%
+% See also: nmr.processing.estimateSNR2D, nmr.processing.estimateT2starFid
 
     if ~nmrData.proc.isFT
         error('nmr:processing:estimateSNR:notFT', ...
@@ -146,6 +148,17 @@ function nmrData = estimateSNR(nmrData, varargin)
         'ppm_min',  min(ppm(noiseMask)), ...
         'ppm_max',  max(ppm(noiseMask)), ...
         'n_points', sum(noiseMask));
+
+    %% ---- History ----
+    entry.operation = 'estimateSNR';
+    entry.params    = struct('noiseFrac', noiseFrac, 'snr', snr, ...
+        'n_points', nmrData.proc.snr_noise_region.n_points);
+    entry.timestamp = datestr(now, 'yyyy-mm-dd HH:MM:SS'); %#ok<TNOW1,DATST>
+    if isfield(nmrData.proc, 'history') && ~isempty(nmrData.proc.history)
+        nmrData.proc.history(end+1) = entry;
+    else
+        nmrData.proc.history = entry;
+    end
 
     nmr.util.log.info('estimateSNR: SNR=%.1f (sigma=%.4g, maxPeak=%.4g, threshold=%.0f, noiseRegion=[%.2f,%.2f] %dpts)', ...
         snr, sigma, max(sRe), snrThreshold, ...

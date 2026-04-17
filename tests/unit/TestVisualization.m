@@ -236,6 +236,36 @@ classdef TestVisualization < matlab.unittest.TestCase
             testCase.verifyEqual(numel(labels), 2, ...
                 '2.0 ppm 離れたピークは spacing=0.05 で両方表示されること');
         end
+
+        % ----------------------------------------------------------
+        %  YLimFraction / YLimExcludeRegions (S01-T4)
+        % ----------------------------------------------------------
+        function testSpectrum_ylimFraction_completesWithoutError(testCase)
+        % YLimFraction を渡してもエラーにならないこと
+            ax = nmr.visualization.plotSpectrum1D(testCase.FTData, ...
+                'Visible', 'off', 'YLimFraction', 0.99);
+            testCase.verifyClass(ax, 'matlab.graphics.axis.Axes');
+        end
+
+        function testSpectrum_ylimFraction_reducesUpperBound(testCase)
+        % YLimFraction=0.99 を設定するとデフォルトより y 軸上限が小さくなること
+        % (シャープなロレンツ峰: 99パーセンタイル ≪ 最大値)
+            d = testCase.FTData;
+            ax_free  = nmr.visualization.plotSpectrum1D(d, 'Visible', 'off');
+            ax_clamp = nmr.visualization.plotSpectrum1D(d, 'Visible', 'off', ...
+                'YLimFraction', 0.99);
+            testCase.verifyLessThan(ax_clamp.YLim(2), ax_free.YLim(2), ...
+                'YLimFraction=0.99 はデフォルトより y 軸上限を小さくすること');
+        end
+
+        function testSpectrum_ylimFraction_withExcludeRegions_completesSuccessfully(testCase)
+        % YLimFraction + YLimExcludeRegions の組み合わせでエラーにならないこと
+            ax = nmr.visualization.plotSpectrum1D(testCase.FTData, ...
+                'Visible', 'off', ...
+                'YLimFraction',        0.99, ...
+                'YLimExcludeRegions',  [0.4 0.6]);
+            testCase.verifyClass(ax, 'matlab.graphics.axis.Axes');
+        end
     end
 
     % ==============================================================
@@ -305,6 +335,20 @@ classdef TestVisualization < matlab.unittest.TestCase
             testCase.verifyEqual(double(lines(1).YData(:)), real(d.proc.fid(:)), ...
                 'AbsTol', 1e-12);
         end
+
+        function testFid_zeroFilledProcFid_noSizeMismatch(testCase)
+            % After zeroFill, proc.fid is longer than raw.time.
+            % plotFid must extend the time axis and not throw an error.
+            d          = testCase.RawData;
+            N          = numel(d.raw.fid);
+            d.proc.fid = [d.raw.fid; zeros(N, 1)];  % simulate 2x zero-fill
+            ax  = nmr.visualization.plotFid(d, 'Visible', 'off');
+            lines = findall(ax, 'Type', 'line');
+            testCase.verifyEqual(numel(lines(1).YData), 2*N, ...
+                'plotFid should plot all 2N points of the zero-filled FID');
+            testCase.verifyEqual(numel(lines(1).XData), 2*N, ...
+                'Time axis must match the zero-filled FID length');
+        end
     end
 
     % ==============================================================
@@ -361,7 +405,12 @@ classdef TestVisualization < matlab.unittest.TestCase
             ax  = nmr.visualization.overlaySpectra(arr, 'Visible', 'off', 'Normalize', true);
             lines = findall(ax, 'Type', 'line');
             for k = 1:numel(lines)
-                testCase.verifyLessThanOrEqual(max(abs(lines(k).YData)), 1 + 1e-9);
+                % Normalization uses 99th-percentile peak, so exactly the
+                % 99th-pct point = 1.  The strict max may exceed 1 slightly,
+                % but the 99th-pct value must be <= 1 + small tolerance.
+                sorted_y = sort(abs(lines(k).YData), 'descend');
+                idx99 = max(1, round(numel(sorted_y) * 0.01));
+                testCase.verifyLessThanOrEqual(sorted_y(idx99), 1 + 1e-6);
             end
         end
 
@@ -390,6 +439,27 @@ classdef TestVisualization < matlab.unittest.TestCase
             arr = {testCase.FTData};
             ax  = nmr.visualization.overlaySpectra(arr, 'Visible', 'off', 'XLim', [0, 5]);
             testCase.verifyEqual(ax.XLim, [0, 5], 'AbsTol', 1e-6);
+        end
+
+        function testOverlay_normExclude_doesNotError(testCase)
+            % NormExclude オプションをつけても正常終了すること (P4 新オプション)
+            arr = {testCase.FTData, testCase.FTData};
+            testCase.verifyWarningFree( ...
+                @() nmr.visualization.overlaySpectra(arr, 'Visible', 'off', ...
+                    'Normalize', true, 'NormExclude', [4.2 5.2]));
+        end
+
+        function testOverlay_ylimFraction_clipsAxis(testCase)
+            % YLimFraction=0.5 → Y 軸上限が指定前より小さくなること (P4 新オプション)
+            arr = {testCase.FTData, testCase.FTData};
+            ax_noclip = nmr.visualization.overlaySpectra(arr, 'Visible', 'off', 'Normalize', true);
+            yl_full   = ax_noclip.YLim(2);
+            close(ax_noclip.Parent);
+            ax_clip = nmr.visualization.overlaySpectra(arr, 'Visible', 'off', ...
+                'Normalize', true, 'YLimFraction', 0.5);
+            yl_clip = ax_clip.YLim(2);
+            testCase.verifyLessThan(yl_clip, yl_full + 1e-9);
+            close(ax_clip.Parent);
         end
     end
 

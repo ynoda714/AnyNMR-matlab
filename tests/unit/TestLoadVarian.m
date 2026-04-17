@@ -257,4 +257,279 @@ classdef TestLoadVarian < matlab.unittest.TestCase
                 'int32 round-trip error too large');
         end
     end
+
+    %% --- D1, pw, flip_angle, reffrq (ADR-014, S-02 Phase 3) ---
+    methods (Test)
+        function testD1Parameter(testCase)
+            % ADR-014: d1 from procpar must be stored as params.d1 (s)
+            d1Dir = string(tempname); mkdir(d1Dir);
+            testCase.addTeardown(@() rmdir(d1Dir, 's'));
+            sp = generateSyntheticVarian(d1Dir, ...
+                'sfrq', 500.0, 'sw', 6000.0, 'npComplex', 1024, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
+                'd1', 1.5);
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyTrue(isfield(d.params, 'd1'), ...
+                'params.d1 must be present when d1 is in procpar');
+            testCase.verifyEqual(d.params.d1, 1.5, 'AbsTol', 1e-9, ...
+                'd1 must equal procpar d1 value (s)');
+        end
+
+        function testPwParameter(testCase)
+            % ADR-014: pw from procpar must be stored as params.pw (us)
+            pwDir = string(tempname); mkdir(pwDir);
+            testCase.addTeardown(@() rmdir(pwDir, 's'));
+            sp = generateSyntheticVarian(pwDir, ...
+                'sfrq', 500.0, 'sw', 6000.0, 'npComplex', 1024, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
+                'pw', 8.0);
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyTrue(isfield(d.params, 'pw'), ...
+                'params.pw must be present when pw is in procpar');
+            testCase.verifyEqual(d.params.pw, 8.0, 'AbsTol', 1e-9, ...
+                'pw must equal procpar pw value (us)');
+        end
+
+        function testFlipAngle90deg(testCase)
+            % ADR-014: flip_angle = pw/pw90*90. pw=pw90 -> 90 deg
+            faDir = string(tempname); mkdir(faDir);
+            testCase.addTeardown(@() rmdir(faDir, 's'));
+            sp = generateSyntheticVarian(faDir, ...
+                'sfrq', 500.0, 'sw', 6000.0, 'npComplex', 1024, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
+                'pw', 9.0, 'pw90', 9.0);
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyTrue(isfield(d.params, 'flip_angle'), ...
+                'params.flip_angle must be present when pw and pw90 are in procpar');
+            testCase.verifyEqual(d.params.flip_angle, 90.0, 'AbsTol', 1e-9, ...
+                'flip_angle must be 90 when pw == pw90');
+        end
+
+        function testFlipAngle45deg(testCase)
+            % ADR-014: flip_angle = pw/pw90*90. pw=pw90/2 -> 45 deg
+            faDir = string(tempname); mkdir(faDir);
+            testCase.addTeardown(@() rmdir(faDir, 's'));
+            sp = generateSyntheticVarian(faDir, ...
+                'sfrq', 500.0, 'sw', 6000.0, 'npComplex', 1024, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
+                'pw', 4.5, 'pw90', 9.0);
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.flip_angle, 45.0, 'AbsTol', 1e-9, ...
+                'flip_angle must be 45 when pw = pw90/2');
+        end
+
+        function testFlipAngleAbsentWhenPw90Missing(testCase)
+            % ADR-014: flip_angle must NOT be set when pw90 is absent
+            sp = testCase.SynthPath;  % default generator: no pw/pw90
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyFalse(isfield(d.params, 'flip_angle'), ...
+                'params.flip_angle must not be set when pw90 is absent from procpar');
+        end
+
+        function testRefPpmFromReffrq(testCase)
+            % ref_ppm=(sfrq-reffrq)/sfrq*1e6. reffrq close to sfrq -> small ppm offset.
+            rfDir = string(tempname); mkdir(rfDir);
+            testCase.addTeardown(@() rmdir(rfDir, 's'));
+            sfrq = 499.828391;
+            % 4.7 ppm -> reffrq = sfrq * (1 - 4.7e-6)
+            reffrq = sfrq * (1 - 4.7e-6);
+            sp = generateSyntheticVarian(rfDir, ...
+                'sfrq', sfrq, 'sw', 6000.0, 'npComplex', 1024, ...
+                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
+                'reffrq', reffrq);
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.ref_ppm, 4.7, 'AbsTol', 1e-4, ...
+                'ref_ppm must equal (sfrq-reffrq)/sfrq*1e6 when reffrq is in procpar');
+        end
+    end
+
+    %% --- NUC-A5: 31P nucleus (synthetic, dtype=int32) ---
+    methods (Test)
+        function testP31NucleusNormalized(testCase)
+            % Varian stores 31P as 'P31'; loadVarian must normalize to '31P'.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 256, ...
+                'frequencies', [500], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.nucleus, '31P', ...
+                'Varian P31 must be normalized to 31P in params.nucleus');
+        end
+
+        function testP31BfMatchesSfrq(testCase)
+            % bf must equal sfrq exactly (within float precision).
+            % 31P at 600 MHz proton field -> sfrq ~ 242.87 MHz.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 256, ...
+                'frequencies', [500], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.bf, 242.87, 'AbsTol', 1e-6, ...
+                'bf must equal sfrq (AbsTol=1e-6 MHz, consistent with testObservationFrequency)');
+        end
+
+        function testP31SwHz(testCase)
+            % sw_hz must equal procpar sw for 31P experiment.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 256, ...
+                'frequencies', [500], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.sw_hz, 15122.9, 'AbsTol', 1e-6, ...
+                'sw_hz must equal procpar sw for 31P experiment');
+        end
+
+        function testP31Npts(testCase)
+            % npts must equal npComplex for 31P experiment.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 512, ...
+                'frequencies', [500], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.npts, 512, ...
+                'npts must equal npComplex for 31P experiment');
+        end
+
+        function testP31Int32FidIsComplex(testCase)
+            % int32 31P FID must be returned as complex double.
+            % Regression: nucleus='P31' must not affect dtype handling.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 256, ...
+                'frequencies', [500], 'amplitudes', [1.0e5], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyFalse(isreal(d.raw.fid), ...
+                '31P int32 FID must be returned as complex double');
+        end
+
+        function testP31Int32FidNoNan(testCase)
+            % Real MTBLS123 31P FIDs are int32. Verify no NaN/Inf after load.
+            % Regression: same study (MTBLS123) 1H FIDs were float32+NaN;
+            % 31P FIDs are int32 and must be NaN-free.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 1024, ...
+                'frequencies', [500], 'amplitudes', [1.0e5], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            nNaN = sum(~isfinite(d.raw.fid(:)));
+            testCase.verifyEqual(nNaN, 0, ...
+                '31P int32 FID must contain no NaN/Inf after loading');
+        end
+
+        function testP31PpmAxisRange(testCase)
+            % 31P ppm axis after FFT must span the expected sw/bf range.
+            % sw=15122.9 Hz, bf=242.87 MHz -> sw_ppm = sw/bf ~ 62.3 ppm.
+            p31Dir = string(tempname); mkdir(p31Dir);
+            testCase.addTeardown(@() rmdir(p31Dir, 's'));
+            sp = generateSyntheticVarian(p31Dir, ...
+                'sfrq', 242.87, 'sw', 15122.9, 'npComplex', 1024, ...
+                'frequencies', [500], 'amplitudes', [1.0], 'T2', [0.3], ...
+                'nucleus', 'P31', 'dtype', 'int32');
+            d = nmr.io.loadVarian(sp);
+            d = nmr.processing.doFFT(d);
+            sw_ppm_expected = d.params.sw_hz / d.params.bf;
+            sw_ppm_actual   = max(d.spec.ppm) - min(d.spec.ppm);
+            testCase.verifyEqual(sw_ppm_actual, sw_ppm_expected, 'RelTol', 1e-4, ...
+                '31P ppm axis span must match sw_hz/bf');
+        end
+    end
+
+    %% --- NUC-A11: 11B nucleus ---
+    methods (Test)
+        function testB11NucleusNormalized(testCase)
+            % Varian stores 11B as 'B11'; loadVarian must normalize to '11B'.
+            % Zenodo 7053728: Li(BH3NH2BH2NH2BH3) 11B solution NMR.
+            b11Dir = string(tempname); mkdir(b11Dir);
+            testCase.addTeardown(@() rmdir(b11Dir, 's'));
+            sp = generateSyntheticVarian(b11Dir, ...
+                'sfrq', 192.4455323, 'sw', 10000.0, 'npComplex', 2000, ...
+                'frequencies', [50], 'amplitudes', [1.0], 'T2', [0.02], ...
+                'nucleus', 'B11');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.nucleus, '11B', ...
+                'Varian B11 must be normalized to 11B in params.nucleus');
+        end
+
+        function testB11BfMatchesSfrq(testCase)
+            % bf must equal sfrq exactly (within float precision).
+            % 11B at 600 MHz proton field -> sfrq ~ 192.4 MHz (gamma_rel = 0.3209).
+            b11Dir = string(tempname); mkdir(b11Dir);
+            testCase.addTeardown(@() rmdir(b11Dir, 's'));
+            sp = generateSyntheticVarian(b11Dir, ...
+                'sfrq', 192.4455323, 'sw', 10000.0, 'npComplex', 256, ...
+                'frequencies', [50], 'amplitudes', [1.0], 'T2', [0.02], ...
+                'nucleus', 'B11');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.bf, 192.4455323, 'AbsTol', 1e-6, ...
+                'bf must equal sfrq for 11B experiment');
+        end
+
+        function testB11SwHz(testCase)
+            % sw_hz must equal procpar sw for 11B experiment.
+            b11Dir = string(tempname); mkdir(b11Dir);
+            testCase.addTeardown(@() rmdir(b11Dir, 's'));
+            sp = generateSyntheticVarian(b11Dir, ...
+                'sfrq', 192.4455323, 'sw', 10000.0, 'npComplex', 256, ...
+                'frequencies', [50], 'amplitudes', [1.0], 'T2', [0.02], ...
+                'nucleus', 'B11');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.sw_hz, 10000.0, 'AbsTol', 1e-6, ...
+                'sw_hz must equal procpar sw for 11B experiment');
+        end
+
+        function testB11Npts(testCase)
+            % npts must equal npComplex for 11B experiment.
+            b11Dir = string(tempname); mkdir(b11Dir);
+            testCase.addTeardown(@() rmdir(b11Dir, 's'));
+            sp = generateSyntheticVarian(b11Dir, ...
+                'sfrq', 192.4455323, 'sw', 10000.0, 'npComplex', 512, ...
+                'frequencies', [50], 'amplitudes', [1.0], 'T2', [0.02], ...
+                'nucleus', 'B11');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyEqual(d.params.npts, 512, ...
+                'npts must equal npComplex for 11B experiment');
+        end
+
+        function testB11FidIsComplex(testCase)
+            % 11B FID must be returned as complex double.
+            b11Dir = string(tempname); mkdir(b11Dir);
+            testCase.addTeardown(@() rmdir(b11Dir, 's'));
+            sp = generateSyntheticVarian(b11Dir, ...
+                'sfrq', 192.4455323, 'sw', 10000.0, 'npComplex', 256, ...
+                'frequencies', [50], 'amplitudes', [1.0e4], 'T2', [0.02], ...
+                'nucleus', 'B11');
+            d = nmr.io.loadVarian(sp);
+            testCase.verifyFalse(isreal(d.raw.fid), ...
+                '11B FID must be returned as complex double');
+        end
+
+        function testB11PpmAxisRange(testCase)
+            % 11B ppm axis after FFT must span the expected sw/bf range.
+            % sw=10000 Hz, bf=192.44 MHz -> sw_ppm = 10000/192.44 ~ 51.97 ppm.
+            b11Dir = string(tempname); mkdir(b11Dir);
+            testCase.addTeardown(@() rmdir(b11Dir, 's'));
+            sp = generateSyntheticVarian(b11Dir, ...
+                'sfrq', 192.4455323, 'sw', 10000.0, 'npComplex', 2000, ...
+                'frequencies', [50], 'amplitudes', [1.0], 'T2', [0.02], ...
+                'nucleus', 'B11');
+            d = nmr.io.loadVarian(sp);
+            d = nmr.processing.doFFT(d);
+            sw_ppm_expected = d.params.sw_hz / d.params.bf;
+            sw_ppm_actual   = max(d.spec.ppm) - min(d.spec.ppm);
+            testCase.verifyEqual(sw_ppm_actual, sw_ppm_expected, 'RelTol', 1e-4, ...
+                '11B ppm axis span must match sw_hz/bf');
+        end
+    end
 end

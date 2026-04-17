@@ -8,10 +8,11 @@ function result = fitRelaxation(delays, intensities, experiment, varargin)
 %   delays      : double vector (Nx1) - delay times or echo times (s). Non-negative.
 %   intensities : double matrix (MxN) - integral intensities for M regions x N delays.
 %                 If M=1, a vector (Nx1 or 1xN) is also accepted; orientation auto-detected.
-%   experiment  : char - experiment type (ADR-019)
-%                 'T1_IR'   : Inversion Recovery   M(tau) = M0*(1 - c*exp(-tau/T1))
-%                 'T1_SR'   : Saturation Recovery  M(tau) = M0*(1 - exp(-tau/T1))
-%                 'T2_CPMG' : CPMG T2 decay        M(t) = M0*exp(-t/T2)
+%   experiment  : char - experiment type (ADR-019, ADR-028)
+%                 'T1_IR'    : Inversion Recovery   M(tau) = M0*(1 - c*exp(-tau/T1))
+%                 'T1_SR'    : Saturation Recovery  M(tau) = M0*(1 - exp(-tau/T1))
+%                 'T2_CPMG'  : CPMG T2 decay        M(t) = M0*exp(-t/T2)
+%                 'T2_biexp' : Bi-exponential T2    M(t) = A1*exp(-t/T2a) + A2*exp(-t/T2b)
 %
 % Name-Value options (ADR-019):
 %   'MaxIter'  integer >= 1  - maximum iterations (default: 1000)
@@ -34,6 +35,14 @@ function result = fitRelaxation(delays, intensities, experiment, varargin)
 %     .M0_ci         : 1x2 double   - 95% CI
 %     .c             : double        - coefficient (T1_IR only; NaN otherwise)
 %     .c_ci          : 1x2 double   - 95% CI (T1_IR only; [NaN NaN] otherwise)
+%     .T2b           : double        - long T2 component (T2_biexp only; NaN otherwise) (ADR-028)
+%     .T2b_ci        : 1x2 double   - 95% CI (T2_biexp only; [NaN NaN] otherwise)
+%     .A2            : double        - amplitude for T2b (T2_biexp only; NaN otherwise)
+%     .A2_ci         : 1x2 double   - 95% CI (T2_biexp only; [NaN NaN] otherwise)
+%     .fractions     : 1x2 double   - component fractions [f1 f2] (T2_biexp only; [NaN NaN] otherwise)
+%     .aic           : double        - Akaike Information Criterion (ADR-028)
+%     .bic           : double        - Bayesian Information Criterion
+%     .nParams       : int           - number of model parameters
 %     .intensities_obs : 1xN double - observed intensities
 %     .intensities_fit : 1xN double - fitted values
 %     .residuals       : 1xN double - residuals (obs - fit)
@@ -57,7 +66,17 @@ function result = fitRelaxation(delays, intensities, experiment, varargin)
 %       fprintf('Region %d: T2 = %.3f s\n', k, result.fits(k).T_value);
 %   end
 %
+%   % Bi-exponential T2 decay (ADR-028)
+%   te = [0.01; 0.02; 0.05; 0.1; 0.2; 0.5; 1.0; 2.0; 5.0; 10.0];
+%   y = 60*exp(-te/0.1) + 40*exp(-te/1.5);  % two T2 components
+%   result = nmr.relax.fitRelaxation(te, y, 'T2_biexp');
+%   fprintf('T2a=%.3f s (%.0f%%), T2b=%.3f s (%.0f%%)\n', ...
+%           result.fits(1).T_value, result.fits(1).fractions(1)*100, ...
+%           result.fits(1).T2b, result.fits(1).fractions(2)*100);
+%
 % Toolbox dependency: Curve Fitting Toolbox (fit, fittype, fitoptions, confint)
+%
+% See also: nmr.relax.plotRelaxation, nmr.relax.attachRelax
 
     % --- Argument parser ---
     p = inputParser;
@@ -93,10 +112,10 @@ function result = fitRelaxation(delays, intensities, experiment, varargin)
     end
 
     % --- Validate experiment type ---
-    validExps = {'T1_IR', 'T1_SR', 'T2_CPMG'};
+    validExps = {'T1_IR', 'T1_SR', 'T2_CPMG', 'T2_biexp'};
     if ~ismember(experiment, validExps)
         error('nmr:relax:fitRelaxation:unknownExperiment', ...
-            'experiment must be ''T1_IR'', ''T1_SR'', or ''T2_CPMG'' (received: ''%s'').', ...
+            'experiment must be ''T1_IR'', ''T1_SR'', ''T2_CPMG'', or ''T2_biexp'' (received: ''%s'').', ...
             experiment);
     end
 
@@ -168,6 +187,11 @@ function [ft, modelStr, paramNames] = i_buildFitType(experiment)
             ft         = fittype(modelStr, 'independent', 'x', ...
                                  'coefficients', {'M0', 'T2'});
             paramNames = {'M0', 'T2'};
+        case 'T2_biexp'
+            modelStr   = 'A1 * exp(-x/T2a) + A2 * exp(-x/T2b)';
+            ft         = fittype(modelStr, 'independent', 'x', ...
+                                 'coefficients', {'A1', 'A2', 'T2a', 'T2b'});
+            paramNames = {'A1', 'A2', 'T2a', 'T2b'};
     end
 end
 
@@ -218,6 +242,24 @@ function [sp, lb, ub] = i_estimateStart(delays, y, experiment)
             sp = [M0est, T2est];
             lb = [0,     1e-6];
             ub = [inf,   max(delays) * 100];
+
+        case 'T2_biexp'
+            % Bi-exponential: A1*exp(-t/T2a) + A2*exp(-t/T2b) with T2a < T2b
+            % Step 1: mono-exponential estimate via log-linear regression
+            posIdx = y > 0;
+            if sum(posIdx) >= 2
+                p_lin   = polyfit(delays(posIdx), log(y(posIdx)), 1);
+                T2_mono = max(-1 / p_lin(1), 1e-6);
+            else
+                T2_mono = max(delays) / 5;
+            end
+            T2a_init = max(T2_mono / 3, 1e-6);
+            T2b_init = max(T2_mono * 3, T2a_init * 2);
+            A1_init  = M0est / 2;
+            A2_init  = M0est / 2;
+            sp = [A1_init, A2_init, T2a_init, T2b_init];
+            lb = [0,       0,       1e-6,     1e-6];
+            ub = [2*M0est, 2*M0est, max(delays)*100, max(delays)*100];
     end
 end
 
@@ -225,30 +267,89 @@ function s = i_extractFit(fo, gof, delays, y, experiment, paramNames)
 % Assemble result struct from fitobject and gof
     ci = confint(fo, 0.95);             % 2xnParam (row1=lower, row2=upper)
     s.converged = true;
+    nK = numel(paramNames);             % number of model parameters
+    nN = numel(y);                      % number of data points
 
-    % M0 (paramNames{1} is always 'M0')
-    idxM0    = strcmp(paramNames, 'M0');
-    s.M0     = fo.M0;
-    s.M0_ci  = ci(:, idxM0)';          % 1x2
+    if strcmp(experiment, 'T2_biexp')
+        % Bi-exponential: coefficients are A1, A2, T2a, T2b
+        A1raw  = fo.A1;
+        A2raw  = fo.A2;
+        T2aRaw = fo.T2a;
+        T2bRaw = fo.T2b;
 
-    % T1 or T2
-    if strcmp(experiment, 'T2_CPMG')
-        s.T_value = fo.T2;
-        idxT      = strcmp(paramNames, 'T2');
+        % Enforce T2a < T2b (swap if needed)
+        if T2aRaw > T2bRaw
+            tmpT = T2aRaw; T2aRaw = T2bRaw; T2bRaw = tmpT;
+            tmpA = A1raw;  A1raw  = A2raw;   A2raw  = tmpA;
+            % Swap CI columns accordingly
+            idxA1  = strcmp(paramNames, 'A1');
+            idxA2  = strcmp(paramNames, 'A2');
+            idxT2a = strcmp(paramNames, 'T2a');
+            idxT2b = strcmp(paramNames, 'T2b');
+            ciA1  = ci(:, idxA2)';   % swapped
+            ciA2  = ci(:, idxA1)';
+            ciT2a = ci(:, idxT2b)';
+            ciT2b = ci(:, idxT2a)';
+        else
+            idxA1  = strcmp(paramNames, 'A1');
+            idxA2  = strcmp(paramNames, 'A2');
+            idxT2a = strcmp(paramNames, 'T2a');
+            idxT2b = strcmp(paramNames, 'T2b');
+            ciA1  = ci(:, idxA1)';
+            ciA2  = ci(:, idxA2)';
+            ciT2a = ci(:, idxT2a)';
+            ciT2b = ci(:, idxT2b)';
+        end
+
+        s.T_value = T2aRaw;            % short component
+        s.T_ci    = ciT2a;
+        s.M0      = A1raw;             % amplitude for short component
+        s.M0_ci   = ciA1;
+        s.c       = NaN;
+        s.c_ci    = [NaN, NaN];
+        s.T2b     = T2bRaw;
+        s.T2b_ci  = ciT2b;
+        s.A2      = A2raw;
+        s.A2_ci   = ciA2;
+        sumA      = A1raw + A2raw;
+        if sumA > 0
+            s.fractions = [A1raw / sumA, A2raw / sumA];
+        else
+            s.fractions = [NaN, NaN];
+        end
     else
-        s.T_value = fo.T1;
-        idxT      = strcmp(paramNames, 'T1');
-    end
-    s.T_ci = ci(:, idxT)';             % 1x2
+        % Mono-exponential models (T1_IR, T1_SR, T2_CPMG)
+        % M0
+        idxM0    = strcmp(paramNames, 'M0');
+        s.M0     = fo.M0;
+        s.M0_ci  = ci(:, idxM0)';
 
-    % c parameter (T1_IR only)
-    if strcmp(experiment, 'T1_IR')
-        idxC   = strcmp(paramNames, 'c');
-        s.c    = fo.c;
-        s.c_ci = ci(:, idxC)';
-    else
-        s.c    = NaN;
-        s.c_ci = [NaN, NaN];
+        % T1 or T2
+        if strcmp(experiment, 'T2_CPMG')
+            s.T_value = fo.T2;
+            idxT      = strcmp(paramNames, 'T2');
+        else
+            s.T_value = fo.T1;
+            idxT      = strcmp(paramNames, 'T1');
+        end
+        s.T_ci = ci(:, idxT)';
+
+        % c parameter (T1_IR only)
+        if strcmp(experiment, 'T1_IR')
+            idxC   = strcmp(paramNames, 'c');
+            s.c    = fo.c;
+            s.c_ci = ci(:, idxC)';
+        else
+            s.c    = NaN;
+            s.c_ci = [NaN, NaN];
+        end
+
+        % Biexponential fields – NaN for mono models
+        s.T2b       = NaN;
+        s.T2b_ci    = [NaN, NaN];
+        s.A2        = NaN;
+        s.A2_ci     = [NaN, NaN];
+        s.fractions = [NaN, NaN];
     end
 
     % Residuals and goodness-of-fit metrics
@@ -258,6 +359,17 @@ function s = i_extractFit(fo, gof, delays, y, experiment, paramNames)
     s.residuals       = (y(:) - yhat(:))';
     s.r_squared       = gof.rsquare;
     s.rmse            = gof.rmse;
+
+    % AIC / BIC (ADR-028)
+    RSS      = sum(s.residuals.^2);
+    s.nParams = nK;
+    if nN > 0 && RSS > 0
+        s.aic = nN * log(RSS / nN) + 2 * nK;
+        s.bic = nN * log(RSS / nN) + nK * log(nN);
+    else
+        s.aic = NaN;
+        s.bic = NaN;
+    end
 end
 
 function s = i_emptyFit()
@@ -268,6 +380,14 @@ function s = i_emptyFit()
     s.M0_ci           = [NaN, NaN];
     s.c               = NaN;
     s.c_ci            = [NaN, NaN];
+    s.T2b             = NaN;
+    s.T2b_ci          = [NaN, NaN];
+    s.A2              = NaN;
+    s.A2_ci           = [NaN, NaN];
+    s.fractions       = [NaN, NaN];
+    s.aic             = NaN;
+    s.bic             = NaN;
+    s.nParams         = NaN;
     s.intensities_obs = [];
     s.intensities_fit = [];
     s.residuals       = [];

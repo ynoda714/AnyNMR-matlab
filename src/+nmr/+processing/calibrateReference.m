@@ -23,6 +23,8 @@
 %   - Only params.ref_ppm (and ref_ppm_f1 for 2D) are modified; spec.data is untouched.
 %   - For 2D 'both', F2 is calibrated first, then F1 column sum is used for F1.
 %   - Processing history is appended.
+%
+% See also: nmr.processing.setReference
 
     p = inputParser;
     addParameter(p, 'solvent',   '',  @(x) ischar(x) || isstring(x));

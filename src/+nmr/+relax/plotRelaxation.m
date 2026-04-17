@@ -25,6 +25,8 @@ function fig = plotRelaxation(result, varargin)
 %       ax = subplot(1, result.nRegions, k);
 %       nmr.relax.plotRelaxation(result, 'RegionIdx', k, 'Parent', ax);
 %   end
+%
+% See also: nmr.relax.fitRelaxation, nmr.relax.attachRelax
 
     % --- Argument parser ---
     p = inputParser;
@@ -72,8 +74,23 @@ function fig = plotRelaxation(result, varargin)
     plot(ax, delays,      ft.intensities_obs, 'o', ...
              'MarkerSize', 6, 'MarkerFaceColor', [0.2 0.5 0.9], ...
              'MarkerEdgeColor', [0.1 0.3 0.7], 'DisplayName', 'Observed');
-    plot(ax, xFit, yFit, '-', 'LineWidth', 1.8, ...
-             'Color', [0.85 0.2 0.1], 'DisplayName', 'Fit');
+
+    if strcmp(result.experiment, 'T2_biexp') && ft.converged && ~isnan(ft.T2b)
+        % Plot individual components as dashed lines
+        yComp1 = ft.M0 .* exp(-xFit ./ ft.T_value);
+        yComp2 = ft.A2 .* exp(-xFit ./ ft.T2b);
+        plot(ax, xFit, yComp1, '--', 'LineWidth', 1.2, ...
+                 'Color', [0.1 0.7 0.3], ...
+                 'DisplayName', sprintf('Component a (T2a=%.4g s)', ft.T_value));
+        plot(ax, xFit, yComp2, '--', 'LineWidth', 1.2, ...
+                 'Color', [0.8 0.5 0.0], ...
+                 'DisplayName', sprintf('Component b (T2b=%.4g s)', ft.T2b));
+        plot(ax, xFit, yFit, '-', 'LineWidth', 1.8, ...
+                 'Color', [0.85 0.2 0.1], 'DisplayName', 'Sum');
+    else
+        plot(ax, xFit, yFit, '-', 'LineWidth', 1.8, ...
+                 'Color', [0.85 0.2 0.1], 'DisplayName', 'Fit');
+    end
     hold(ax, 'off');
 
     % Labels and title
@@ -82,8 +99,13 @@ function fig = plotRelaxation(result, varargin)
 
     tName = i_tParamName(result.experiment);
     if ft.converged && ~isnan(ft.T_value)
-        titleStr = sprintf('%s  Region %d: %s = %.4g s  (95%% CI: %.4g-%.4g)', ...
-            result.experiment, regionIdx, tName, ft.T_value, ft.T_ci(1), ft.T_ci(2));
+        if strcmp(result.experiment, 'T2_biexp')
+            titleStr = sprintf('T2 biexp  Region %d: T2a=%.4g s (%.0f%%), T2b=%.4g s (%.0f%%)', ...
+                regionIdx, ft.T_value, ft.fractions(1)*100, ft.T2b, ft.fractions(2)*100);
+        else
+            titleStr = sprintf('%s  Region %d: %s = %.4g s  (95%% CI: %.4g-%.4g)', ...
+                result.experiment, regionIdx, tName, ft.T_value, ft.T_ci(1), ft.T_ci(2));
+        end
     else
         titleStr = sprintf('%s  Region %d: fit failed', result.experiment, regionIdx);
     end
@@ -110,6 +132,11 @@ function yFit = i_evalModel(modelStr, ft, x, experiment) %#ok<INUSL>
         case 'T2_CPMG'
             T2   = ft.T_value;
             yFit = M0 .* exp(-x ./ T2);
+        case 'T2_biexp'
+            T2a  = ft.T_value;
+            T2b  = ft.T2b;
+            A2   = ft.A2;
+            yFit = M0 .* exp(-x ./ T2a) + A2 .* exp(-x ./ T2b);
         otherwise
             yFit = nan(size(x));
     end

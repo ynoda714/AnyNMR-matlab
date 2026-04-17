@@ -1,0 +1,100 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in AnyNMR
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to report a bug!
+        Please fill in as much detail as possible to help us reproduce and fix the issue.
+
+  - type: input
+    id: matlab_version
+    attributes:
+      label: MATLAB Version
+      description: Output of `version` in the MATLAB Command Window
+      placeholder: "e.g., R2025b (25.2.0.0)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - MATLAB Online
+    validations:
+      required: true
+
+  - type: input
+    id: vendor_experiment
+    attributes:
+      label: Vendor and Data Type
+      description: Vendor name and experiment type that triggered the bug
+      placeholder: "e.g., Bruker 1H 1D zg, JEOL COSY, Varian HSQC"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: >
+        Minimal MATLAB code snippet or step-by-step description that reproduces the issue.
+        Replace any file paths with a placeholder like `'path/to/your/data.fid'`.
+      placeholder: |
+        ```matlab
+        addpath(genpath('src'));
+        nmrData = nmr.io.loadBruker('path/to/bruker/1');
+        nmrData = nmr.processing.doFFT(nmrData);
+        % Error occurs here:
+        nmr.visualization.plotSpectrum1D(nmrData);
+        ```
+    validations:
+      required: true
+
+  - type: textarea
+    id: error_message
+    attributes:
+      label: Error Message
+      description: >
+        Full error output from the MATLAB Command Window.
+        Also include the output of `ver` if toolbox-related.
+      render: text
+      placeholder: |
+        Error using nmr.visualization.plotSpectrum1D
+        ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What did you expect to happen, and what actually happened?
+      placeholder: |
+        **Expected:** Spectrum plot is displayed correctly.
+        **Actual:** Figure opens but the ppm axis is reversed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: nmr_meta
+    attributes:
+      label: nmrData Metadata (optional)
+      description: >
+        If relevant, paste the output of `nmr.util.printMeta(nmrData)`.
+        This helps diagnose parameter-related issues.
+      render: text
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional Context
+      description: Any other information that might help (e.g., data source, unusual acquisition parameters)

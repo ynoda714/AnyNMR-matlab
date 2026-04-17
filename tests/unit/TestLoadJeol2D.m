@@ -154,14 +154,125 @@ classdef TestLoadJeol2D < matlab.unittest.TestCase
             end
             cosyPath = fullfile(matches(1).folder, matches(1).name);
             d = nmr.io.loadJeol(cosyPath);
+
+            % --- structure ---
             testCase.verifyEqual(d.raw.dim, 2, ...
                 'JEOL COSY JDF should be dim=2');
             testCase.verifyGreaterThan(size(d.raw.fid, 1), 0);
             testCase.verifyGreaterThan(size(d.raw.fid, 2), 0);
             testCase.verifyTrue(isfield(d.params, 'nucleus_f1'));
-            nmr.util.log.info('JEOL COSY smoke: %dx%d pts, %s / %s', ...
+
+            % --- parameter values (Rutin 400 MHz DMSO-d6 COSY, NUC-A8) ---
+            % bf: JNM-ECZ400S, x_freq/1e6 = 399.782 MHz
+            testCase.verifyEqual(d.params.bf,     400.0, 'AbsTol', 1.0, ...
+                'COSY F2 BF should be ~400 MHz');
+            % Homonuclear COSY: F1 BF == F2 BF (both 1H)
+            testCase.verifyEqual(d.params.bf_f1,  400.0, 'AbsTol', 1.0, ...
+                'COSY F1 BF should be ~400 MHz (homonuclear)');
+            testCase.verifyEqual(d.params.nucleus,    '1H', ...
+                'COSY F2 nucleus must be 1H');
+            testCase.verifyEqual(d.params.nucleus_f1, '1H', ...
+                'COSY F1 nucleus must be 1H (homonuclear)');
+            % Rutin COSY: x_points=5120, y_points=512
+            testCase.verifyEqual(d.params.npts,    5120, ...
+                'COSY F2 npts must be 5120');
+            testCase.verifyEqual(d.params.npts_f1,  512, ...
+                'COSY F1 npts must be 512');
+            testCase.verifyEqual(size(d.raw.fid, 1), 5120);
+            testCase.verifyEqual(size(d.raw.fid, 2),  512);
+
+            nmr.util.log.info('JEOL COSY smoke: %dx%d pts, %s / %s, bf=%.2f / %.2f MHz', ...
                 size(d.raw.fid, 1), size(d.raw.fid, 2), ...
-                d.params.nucleus, d.params.nucleus_f1);
+                d.params.nucleus, d.params.nucleus_f1, ...
+                d.params.bf, d.params.bf_f1);
+        end
+
+        function smokeTestRealJeolHsqcParams(testCase)
+            % NUC-A8 Phase 3: parameter value verification for real JEOL HSQC
+            % Rutin 400 MHz DMSO-d6 (JNM-ECZ400S/L1)
+            root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+            hsqcPattern = fullfile(root, 'data', 'external', ...
+                '*Rutin*', '*Rutin*', '*HSQC*.jdf');
+            matches = dir(hsqcPattern);
+            if isempty(matches)
+                testCase.assumeFail('Smoke test data not found: JEOL HSQC (skip)');
+            end
+            hsqcPath = fullfile(matches(1).folder, matches(1).name);
+            d = nmr.io.loadJeol(hsqcPath);
+
+            % --- structure ---
+            testCase.verifyEqual(d.raw.dim, 2, 'HSQC must be dim=2');
+            testCase.verifyTrue(isfield(d.params, 'nucleus_f1'));
+
+            % --- parameter values ---
+            % F2 (1H direct): bf ~400 MHz
+            testCase.verifyEqual(d.params.bf,     400.0, 'AbsTol', 1.0, ...
+                'HSQC F2 BF should be ~400 MHz');
+            % F1 (13C indirect): bf ~100.5 MHz  (x_freq / gamma ratio)
+            testCase.verifyEqual(d.params.bf_f1, 100.5, 'AbsTol', 1.0, ...
+                'HSQC F1 BF should be ~100.5 MHz (13C)');
+            testCase.verifyEqual(d.params.nucleus,    '1H',  ...
+                'HSQC F2 nucleus must be 1H');
+            testCase.verifyEqual(d.params.nucleus_f1, '13C', ...
+                'HSQC F1 nucleus must be 13C');
+            % Rutin HSQC: x_points=4096, y_points=512
+            testCase.verifyEqual(d.params.npts,    4096, ...
+                'HSQC F2 npts must be 4096');
+            testCase.verifyEqual(d.params.npts_f1,  512, ...
+                'HSQC F1 npts must be 512');
+            testCase.verifyEqual(size(d.raw.fid, 1), 4096);
+            testCase.verifyEqual(size(d.raw.fid, 2),  512);
+
+            nmr.util.log.info('JEOL HSQC smoke: %dx%d pts, %s / %s, bf=%.2f / %.2f MHz', ...
+                size(d.raw.fid, 1), size(d.raw.fid, 2), ...
+                d.params.nucleus, d.params.nucleus_f1, ...
+                d.params.bf, d.params.bf_f1);
+        end
+
+        function smokeTestRealJeolHmbcParams(testCase)
+            % 2D-8 Phase 3: parameter value verification for real JEOL HMBC
+            % Rutin 400 MHz DMSO-d6 (JNM-ECZ400S/L1, J004)
+            % F2=1H @ 399.78 MHz, F1=13C @ 100.53 MHz
+            root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+            hmbcPattern = fullfile(root, 'data', 'external', ...
+                '*Rutin*', '*Rutin*', '*HMBC*.jdf');
+            matches = dir(hmbcPattern);
+            if isempty(matches)
+                testCase.assumeFail('Smoke test data not found: JEOL HMBC (skip)');
+            end
+            hmbcPath = fullfile(matches(1).folder, matches(1).name);
+            d = nmr.io.loadJeol(hmbcPath);
+
+            % --- structure ---
+            testCase.verifyEqual(d.raw.dim, 2, 'HMBC must be dim=2');
+            testCase.verifyTrue(isfield(d.params, 'nucleus_f1'));
+
+            % --- parameter values ---
+            % F2 (1H direct): bf ~400 MHz
+            testCase.verifyEqual(d.params.bf,     400.0, 'AbsTol', 1.0, ...
+                'HMBC F2 BF should be ~400 MHz');
+            % F1 (13C indirect): bf ~100.5 MHz
+            testCase.verifyEqual(d.params.bf_f1, 100.5, 'AbsTol', 1.0, ...
+                'HMBC F1 BF should be ~100.5 MHz (13C)');
+            testCase.verifyEqual(d.params.nucleus,    '1H',  ...
+                'HMBC F2 nucleus must be 1H');
+            testCase.verifyEqual(d.params.nucleus_f1, '13C', ...
+                'HMBC F1 nucleus must be 13C');
+            % Rutin HMBC (J004): x_points=4096, y_points=512
+            testCase.verifyEqual(d.params.npts,    4096, ...
+                'HMBC F2 npts must be 4096');
+            testCase.verifyEqual(d.params.npts_f1,  512, ...
+                'HMBC F1 npts must be 512');
+            testCase.verifyEqual(size(d.raw.fid, 1), 4096);
+            testCase.verifyEqual(size(d.raw.fid, 2),  512);
+            % Heteronuclear check: F1 BF must differ from F2 BF by > 10 MHz
+            testCase.verifyGreaterThan(abs(d.params.bf_f1 - d.params.bf), 10.0, ...
+                'HMBC: bf_f1 and bf must differ (heteronuclear)');
+
+            nmr.util.log.info('JEOL HMBC smoke: %dx%d pts, %s / %s, bf=%.2f / %.2f MHz', ...
+                size(d.raw.fid, 1), size(d.raw.fid, 2), ...
+                d.params.nucleus, d.params.nucleus_f1, ...
+                d.params.bf, d.params.bf_f1);
         end
     end
 
@@ -207,6 +318,92 @@ classdef TestLoadJeol2D < matlab.unittest.TestCase
             testCase.verifyTrue(isfield(d.params, 'dtype_2d'), ...
                 'params.dtype_2d must be set for float32 2D data too');
             testCase.verifyEqual(d.params.dtype_2d, 'float32');
+        end
+    end
+
+    %% --- JEOL-FID-01: conjugate correction effect in 2D (NUC-A8) ---
+    methods (Test)
+        function testJeolFid01ConjugateIn2D(testCase)
+            % JEOL-FID-01: loadJeol applies conj(fidMatrix) to correct the
+            % inverted imaginary sign convention used by JEOL Delta instruments
+            % (real instrument stores imag = -sin instead of +sin).
+            %
+            % This test uses generateSyntheticJeol2D with nativeSign=true, which
+            % writes conj(fidMatrix) to the file to simulate the actual JEOL
+            % on-disk layout.  After loadJeol (which applies conj()) and doFFT2D
+            % (QF mode), the dominant F1 peak must appear at a POSITIVE Hz value.
+            %
+            % Without the conj() in loadJeol, the peak would appear at -f1Sig Hz.
+            synthDir = string(tempname); mkdir(synthDir);
+            testCase.addTeardown(@() rmdir(synthDir, 's'));
+
+            f1Sig = 100;   % Hz in F1 — positive frequency
+            f2Sig = 200;   % Hz in F2
+            swF1  = 500;
+            swF2  = 2000;
+            nF2   = 128;
+            nF1   = 16;
+
+            jdfPath = generateSyntheticJeol2D(synthDir, ...
+                'bf', 400.0, 'sw_hz', swF2, 'nF2', nF2, ...
+                'sw2_hz', swF1, 'nF1', nF1, ...
+                'nucleus', '1H', 'nucleus2', '1H', ...
+                'frequencies', [f2Sig, f1Sig], 'amplitudes', [1.0], ...
+                'T2', [0.1], 'T1', [0.05], ...
+                'nativeSign', true);   % <- simulate JEOL-FID-01 inverted imag
+
+            d   = nmr.io.loadJeol(jdfPath);
+            out = nmr.processing.doFFT2D(d, 'firstPointCorr', false);
+
+            absSpec = abs(out.spec.data);
+
+            % F1 peak position: with JEOL-FID-01 correction, peak must be at
+            % +f1Sig Hz (positive).  Without conj() correction, the peak would
+            % appear at -f1Sig Hz.
+            [~, idxF1] = max(max(absSpec, [], 1));
+            peakHz_F1 = out.spec.hz_f1(idxF1);
+            binF1 = swF1 / nF1;
+
+            testCase.verifyGreaterThan(peakHz_F1, 0, ...
+                sprintf(['JEOL-FID-01: F1 peak must be at positive Hz (conjugate ' ...
+                    'correction required). Got %.1f Hz'], peakHz_F1));
+            testCase.verifyEqual(peakHz_F1, f1Sig, 'AbsTol', binF1 * 1.5, ...
+                sprintf('JEOL-FID-01: F1 peak at %.1f Hz (expected %.1f Hz)', ...
+                    peakHz_F1, f1Sig));
+        end
+    end
+
+    %% --- Y_OFFSET fallback for homonuclear 2D (NUC-A8) ---
+    methods (Test)
+        function testYOffsetNanFallbackHomonuclear(testCase)
+            % When Y_OFFSET is absent from the JDF header (NaN), and F1/F2
+            % nuclei are identical (homonuclear), buildJeol2D falls back to
+            % using the F2 BF as bf_f1.
+            %
+            % Scientific rationale: In a homonuclear COSY, both F1 and F2 are
+            % acquired at the same Larmor frequency.  JEOL Delta sometimes omits
+            % Y_OFFSET for homonuclear experiments.  The fallback bf_f1 = bf is
+            % physically correct.  nmr.util.log.warn() is emitted (fprintf-based,
+            % not a MATLAB warning() call, so verifyWarning does not apply).
+            synthDir = string(tempname); mkdir(synthDir);
+            testCase.addTeardown(@() rmdir(synthDir, 's'));
+
+            bf = 400.0;
+            jdfPath = generateSyntheticJeol2D(synthDir, ...
+                'bf', bf, 'sw_hz', 4000.0, 'nF2', 32, ...
+                'bf2_hz', NaN, ...    % <- omit Y_OFFSET block from file
+                'sw2_hz', 4000.0, 'nF1', 8, ...
+                'nucleus', '1H', 'nucleus2', '1H', ...
+                'frequencies', [100, 80], 'amplitudes', [1.0], ...
+                'T2', [0.1], 'T1', [0.05]);
+
+            d = nmr.io.loadJeol(jdfPath);
+
+            testCase.verifyEqual(d.params.bf_f1, bf, 'AbsTol', 0.001, ...
+                sprintf(['Y_OFFSET absent: bf_f1 should fall back to bf=%.4f MHz ' ...
+                    '(homonuclear). Got %.4f MHz'], bf, d.params.bf_f1));
+            testCase.verifyEqual(d.params.nucleus_f1, '1H', ...
+                'Homonuclear fallback: nucleus_f1 should be same as F2 nucleus');
         end
     end
 end

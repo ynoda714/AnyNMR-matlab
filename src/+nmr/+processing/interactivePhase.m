@@ -19,6 +19,8 @@
 %   - For headless / non-interactive use, call nmr.processing.autoPhase or
 %     nmr.processing.correctPhase directly.
 %   - 2D: only F2 (direct) phase correction is applied.
+%
+% See also: nmr.processing.autoPhase, nmr.processing.correctPhase
 
     if ~nmrData.proc.isFT
         error('nmr:processing:interactivePhase:notFT', ...

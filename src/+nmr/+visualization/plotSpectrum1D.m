@@ -17,11 +17,24 @@
 %   'PeakAnnotMinSpacing'- minimum ppm gap between adjacent peak labels;
 %                          labels closer than this are suppressed. Default 0.05 ppm.
 %   'XLim'               - [lo hi] ppm range override; default covers full spec.ppm
+%   'YLimFraction'       - scalar in (0, 1]; sets the y-axis upper limit to the
+%                          YLimFraction-quantile of the spectral intensity within the
+%                          visible ppm window, scaled up by 1.1. Useful for water-
+%                          suppressed spectra where a dominant solvent peak hides
+%                          metabolite signals. Default [] (auto, no percentile clamp).
+%                          Example: 0.999 clips the top 0.1% of intensities.
+%   'YLimExcludeRegions' - Nx2 matrix of [ppmLo ppmHi] regions excluded when
+%                          computing the YLimFraction percentile. Only used when
+%                          YLimFraction is set. Default [] (no exclusion).
+%                          Example: [4.2 5.2] excludes the water peak region.
 %   'Style'              - 'default'|'publication'; 'publication' applies Arial 10pt /
 %                          spectrum 1.0pt / axes 1.5pt / grid off. Default 'default'.
 %
 % Returns:
 %   ax - axes handle
+%
+% See also: nmr.visualization.plotFid, nmr.visualization.overlaySpectra,
+%           nmr.visualization.plotContour2D, nmr.visualization.exportFigure
 
     if ~nmrData.proc.isFT
         error('nmr:visualization:plotSpectrum1D:notFT', ...
@@ -36,17 +49,21 @@
     addParameter(p, 'PeakAnnotMaxN',       10,          @(x) isnumeric(x) && isscalar(x) && x >= 0);
     addParameter(p, 'PeakAnnotMinSpacing', 0.05,        @(x) isnumeric(x) && isscalar(x) && x >= 0);
     addParameter(p, 'XLim',               [],          @(x) isempty(x) || (isnumeric(x) && numel(x) == 2));
+    addParameter(p, 'YLimFraction',        [],          @(x) isempty(x) || (isnumeric(x) && isscalar(x) && x > 0 && x <= 1));
+    addParameter(p, 'YLimExcludeRegions',  [],          @(x) isempty(x) || (isnumeric(x) && size(x,2) == 2));
     addParameter(p, 'Style',              'default',   @(x) ismember(lower(x), {'default','publication'}));
     parse(p, varargin{:});
 
-    parentAx    = p.Results.Parent;
-    visible     = p.Results.Visible;
-    titleStr    = p.Results.Title;
-    peakAnnot   = p.Results.PeakAnnot;
-    annotMaxN   = p.Results.PeakAnnotMaxN;
-    annotMinSpc = p.Results.PeakAnnotMinSpacing;
-    xlimOvr     = p.Results.XLim;
-    isPub       = strcmpi(p.Results.Style, 'publication');
+    parentAx      = p.Results.Parent;
+    visible       = p.Results.Visible;
+    titleStr      = p.Results.Title;
+    peakAnnot     = p.Results.PeakAnnot;
+    annotMaxN     = p.Results.PeakAnnotMaxN;
+    annotMinSpc   = p.Results.PeakAnnotMinSpacing;
+    xlimOvr       = p.Results.XLim;
+    ylimFrac      = p.Results.YLimFraction;
+    ylimExcl      = p.Results.YLimExcludeRegions;
+    isPub         = strcmpi(p.Results.Style, 'publication');
     specLW      = 0.8;
     axLW        = 1.5;
     fSz         = 9;
@@ -93,6 +110,41 @@
         xlim(ax, [min(ppm), max(ppm)]);
     end
 
+    %% Y limits -- optional percentile clamp (YLimFraction)
+    if ~isempty(ylimFrac)
+        % Determine the visible ppm window
+        visXLim = xlim(ax);
+        visLo   = min(visXLim);
+        visHi   = max(visXLim);
+        inView  = ppm >= visLo & ppm <= visHi;
+
+        % Build exclusion mask
+        exclMask = false(size(ppm));
+        if ~isempty(ylimExcl)
+            for rr = 1:size(ylimExcl, 1)
+                rLo = min(ylimExcl(rr,:));
+                rHi = max(ylimExcl(rr,:));
+                exclMask = exclMask | (ppm >= rLo & ppm <= rHi);
+            end
+        end
+
+        useMask = inView & ~exclMask;
+        if sum(useMask) < 10
+            % Fallback: use full visible region if exclusion left too few pts
+            useMask = inView;
+        end
+
+        if any(useMask)
+            yMax = quantile(spec(useMask), ylimFrac) * 1.1;
+            yMin = min(spec(useMask));
+            if yMax > yMin
+                ylim(ax, [yMin, yMax]);
+                nmr.util.log.debug( ...
+                    'plotSpectrum1D: YLimFraction=%.4f => ylim=[%.3g, %.3g]', ...
+                    ylimFrac, yMin, yMax);
+            end
+        end
+    end
     %% Peak annotations
     if isempty(peakAnnot)
         peakAnnot = isfield(nmrData, 'peaks') && ~isempty(nmrData.peaks.ppm);
@@ -137,7 +189,7 @@
                 sprintf('%.2f', pkPpmFinal(k)), ...
                 'HorizontalAlignment', 'center', ...
                 'VerticalAlignment',   'bottom', ...
-                'FontSize', 7, ...
+                'FontSize', 9, ...
                 'Rotation', 90, ...
                 'Tag',      'peakLabel');
         end

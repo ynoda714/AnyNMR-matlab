@@ -6,6 +6,8 @@ function cfg = loadConfig(configPath)
 %   cfg = loadConfig('path/to/settings.json');   % explicit path
 %
 % Priority: environment variables > settings.json > defaults
+%
+% See also: nmr.pipeline.makeRunDir
 
     if nargin < 1
         projectRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));

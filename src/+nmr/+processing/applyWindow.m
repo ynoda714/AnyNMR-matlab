@@ -33,6 +33,10 @@
 %   - Result written to proc.fid -- raw.fid is never modified
 %   - Applies the same window to all columns (for 2D FID matrices)
 %   - 'matched' requires either peaks.fit_t2star or explicit 't2star'
+%
+% See also: nmr.processing.zeroFill, nmr.processing.doFFT,
+%           nmr.processing.applyPreset,
+%           nmr.processing.optimizeMatchedLbScale
 
     if nmrData.proc.isFT
         error('nmr:processing:applyWindow:alreadyFT', ...

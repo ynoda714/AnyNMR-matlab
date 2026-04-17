@@ -13,6 +13,9 @@
 %
 % The GRPDLY digital filter correction is applied inside this parser so
 % that raw.fid contains a clean FID ready for FFT (ADR-002).
+%
+% See also: nmr.io.loadVarian, nmr.io.loadJeol, nmr.io.loadJcampDx,
+%           nmr.io.loadNmrMl, nmr.io.validateNmrData
 
     dataPath = char(dataPath);
 
@@ -89,7 +92,16 @@ function nmrData = load1D(dataPath, acqusFile, fidFile)
     nmrData.params.sw_hz   = params.SW_h;
     nmrData.params.npts    = nComplexPts;
     nmrData.params.nucleus = normalizeNucleus(params.NUC1);
-    nmrData.params.ref_ppm = 0;
+    % CAL-02 (1D): Use O1 carrier offset for absolute ppm axis, consistent with
+    % the 2D treatment.  ppm = hz/BF1 + ref_ppm; with ref_ppm = O1/BF1 the axis
+    % centre equals the actual irradiation frequency (e.g. ~4.7 ppm for H2O
+    % presaturation experiments).  Synthetic acqus files omit O1; isfield guard
+    % keeps ref_ppm=0 for them so existing unit tests are unaffected.
+    if isfield(params, 'O1') && ~isnan(params.O1)
+        nmrData.params.ref_ppm = params.O1 / params.BF1;
+    else
+        nmrData.params.ref_ppm = 0;
+    end
     nmrData.params.grpdly  = params.GRPDLY;
     nmrData.params.at      = at;
 
@@ -201,10 +213,13 @@ function nmrData = load2D(dataPath, acqusFile, acqu2sFile, serFile)
     nmrData.params.nucleus_f1 = normalizeNucleus(paramsF1.NUC1);
     fnModeCode = getfield_safe(paramsF1, 'FnMODE', 0);
     nmrData.params.fnmode_f1  = decodeFnMode(fnModeCode);
-    % CAL-02: Use O2 carrier offset (from acqus) for absolute F1 ppm axis.
-    % O2 is the channel-2 (F1) irradiation offset in Hz; divide by F1 BF (MHz).
-    if isfield(paramsF2, 'O2') && ~isnan(paramsF2.O2)
-        nmrData.params.ref_ppm_f1 = paramsF2.O2 / paramsF1.BF1;
+    % CAL-02 (rev.ISSUE-S08-01): Use acqu2s O1 for absolute F1 ppm axis.
+    % acqu2s.O1 is the carrier offset (Hz) for the F1 nucleus, regardless of
+    % which physical channel it occupies (e.g. channel 3 for 15N in triple-
+    % channel experiments).  The former acqus.O2 approach was incorrect for
+    % 3-channel experiments (1H/13C/15N) where O2 = 13C offset, not 15N.
+    if isfield(paramsF1, 'O1') && ~isnan(paramsF1.O1)
+        nmrData.params.ref_ppm_f1 = paramsF1.O1 / paramsF1.BF1;
     else
         nmrData.params.ref_ppm_f1 = 0;
     end
@@ -221,6 +236,14 @@ function nmrData = load2D(dataPath, acqusFile, acqu2sFile, serFile)
         nmrData.info.experiment = paramsF2.PULPROG;
     end
     nmrData.info.orig_header = paramsF2;
+
+    % --- DOSY mode detection (ADR-030) ---
+    % difflist: gradient strength list (G/cm). Present in DOSY experiments.
+    % vdlist: variable-delay list (T1/T2 arrayed); not a gradient list — skip.
+    difflistFile = fullfile(dataPath, 'difflist');
+    if isfile(difflistFile)
+        nmrData = attachDosyParams(nmrData, difflistFile, paramsF2);
+    end
 
     nmr.io.validateNmrData(nmrData);
 
@@ -420,10 +443,12 @@ function vals = readAcqusArray(fid, nItems)
     vals = zeros(1, nItems);
     idx  = 0;
     while idx < nItems && ~feof(fid)
+        pos  = ftell(fid);          % save position before read
         line = fgetl(fid);
         if ~ischar(line); break; end
         line = strtrim(line);
         if isempty(line) || startsWith(line, '##') || startsWith(line, '$')
+            fseek(fid, pos, 'bof'); % put back the ##$ / $ line so parseAcqus sees it
             break;
         end
         nums = str2num(line); %#ok<ST2NM>  % may be multi-value per line
@@ -600,4 +625,75 @@ function v = getfield_safe(s, fname, default)
     else
         v = default;
     end
+end
+
+%% ====================================================================
+%  attachDosyParams - Attach DOSY-specific fields to nmrData (ADR-030)
+%  ====================================================================
+function nmrData = attachDosyParams(nmrData, difflistFile, params)
+    % Read gradient list and convert G/cm -> T/m
+    % Bruker difflist stores absolute gradient strengths in G/cm.
+    % computeDosyB requires T/m.  Conversion: 1 G/cm = 0.01 T/m.
+    gradGcm = readDifflist(difflistFile);
+    if isempty(gradGcm)
+        nmr.util.log.warn('DOSY: difflist is empty; raw.grad not set');
+        return;
+    end
+    nmrData.raw.grad = gradGcm * 0.01;   % G/cm -> T/m
+
+    % dosy_delta (small delta): gradient pulse duration (s)
+    % Convention for most Bruker DOSY sequences: P[30] (acqus P array, 0-indexed).
+    % For Doneshot / OneShot variants, each encoding bloc uses P[30] as the half-pulse,
+    % so the effective delta = 2*P[30].  We store P[30]/1e6 (i.e. the single-pulse
+    % duration) and note this in the log.  Full Stejskal-Tanner delta can be computed
+    % at analysis time based on the pulse program.
+    if isfield(params, 'P') && numel(params.P) >= 31
+        nmrData.params.dosy_delta = params.P(31) / 1e6;   % P[30] (us) -> s
+        nmr.util.log.debug('DOSY: dosy_delta = P[30]/1e6 = %.6f s (raw; for OneShot sequences effective delta = 2x)', ...
+            nmrData.params.dosy_delta);
+    else
+        nmr.util.log.warn('DOSY: P[30] not found in acqus; dosy_delta not set. Set nmrData.params.dosy_delta manually.');
+    end
+
+    % dosy_Delta (big Delta): diffusion delay (s)
+    % Convention: D[20] (acqus D array, 0-indexed) = diffusion time for
+    % ledbpgp2s, stebpgp1s, and Doneshot family sequences.
+    if isfield(params, 'D') && numel(params.D) >= 21
+        nmrData.params.dosy_Delta = params.D(21);   % D[20] (s)
+        nmr.util.log.debug('DOSY: dosy_Delta = D[20] = %.6f s', nmrData.params.dosy_Delta);
+    else
+        nmr.util.log.warn('DOSY: D[20] not found in acqus; dosy_Delta not set. Set nmrData.params.dosy_Delta manually.');
+    end
+
+    nGrad = numel(nmrData.raw.grad);
+    nmr.util.log.info('DOSY mode: difflist -> %d gradient steps (%.3f..%.3f T/m)', ...
+        nGrad, nmrData.raw.grad(1), nmrData.raw.grad(end));
+end
+
+%% ====================================================================
+%  readDifflist - Read Bruker difflist / gradient list file
+%  ====================================================================
+function gradVals = readDifflist(filepath)
+    % Read a Bruker difflist file: one floating-point value per line (G/cm).
+    % Comment lines starting with '#' are skipped.
+    fid_file = fopen(filepath, 'r');
+    if fid_file == -1
+        error('nmr:io:loadBruker:cantOpenDifflist', 'Cannot open difflist: %s', filepath);
+    end
+    cleanupObj = onCleanup(@() fclose(fid_file));
+
+    gradVals = zeros(256, 1);   % pre-allocate (typical max nGrad)
+    n = 0;
+    while ~feof(fid_file)
+        line = strtrim(fgetl(fid_file));
+        if ~ischar(line) || isempty(line) || startsWith(line, '#')
+            continue;
+        end
+        val = str2double(line);
+        if ~isnan(val)
+            n = n + 1;
+            gradVals(n) = val;
+        end
+    end
+    gradVals = gradVals(1:n);   % trim to actual count
 end

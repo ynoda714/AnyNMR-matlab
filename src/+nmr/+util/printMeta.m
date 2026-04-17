@@ -16,6 +16,8 @@ function printMeta(nmrData)
 % I/O:
 %   Input:  nmrData - valid nmrData struct
 %   Output: none (console output only). No return value.
+%
+% See also: nmr.visualization.plotSpectrum1D, nmr.visualization.plotFid
 
 narginchk(1, 1);
 

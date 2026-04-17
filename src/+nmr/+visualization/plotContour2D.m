@@ -7,7 +7,10 @@
 %   [axC, hFig] = nmr.visualization.plotContour2D(nmrData, ...)
 %
 % Name-Value Options:
-%   'Parent'      - figure handle to plot into; default creates new figure
+%   'Parent'      - figure handle to plot into; default creates new figure.
+%                   Passing a UIAxes handle activates UIAxes fallback mode:
+%                   contour is drawn directly into the UIAxes (no projections,
+%                   no interactive features). Use with App Designer panels.
 %   'Visible'     - 'on'|'off'; default 'on'
 %   'Title'       - title string; default auto (vendor/nucleus)
 %   'Mode'        - 'abs'|'real'; 'abs' = magnitude (recommended for unphased data);
@@ -47,6 +50,10 @@
 %   Z                 - toggle rubber-band zoom (left-click drag to zoom in)
 %   P                 - toggle pan mode (left-click drag to pan)
 %   Escape            - exit zoom / pan, return to crosshair mode
+%
+% See also: nmr.visualization.plotSpectrum1D,
+%           nmr.processing.detectCorrelations,
+%           nmr.visualization.exportFigure
 
     %% Validate input
     if ~isfield(nmrData, 'raw') || nmrData.raw.dim ~= 2
@@ -101,6 +108,50 @@
 
     %% Color scheme
     [colPos, colNeg] = i_colorScheme(lower(opt.ColorMode));
+
+    %% Detect UIAxes mode (App Designer)
+    isUIAxes = ~isempty(opt.Parent) && isa(opt.Parent, 'matlab.ui.control.UIAxes');
+    if isUIAxes
+        opt.Interactive = false;  % crosshair / scroll not supported in UIAxes
+    end
+
+    %% UIAxes fallback mode: draw contour directly into UIAxes, skip panel layout
+    if isUIAxes
+        axC = opt.Parent;
+        cla(axC);
+        hold(axC, 'on');
+        contour(axC, ppmF2, ppmF1, Z', levPos, ...
+            'LineColor', colPos, 'LineWidth', 0.5);
+        if opt.ShowNeg && any(Z(:) < 0)
+            contour(axC, ppmF2, ppmF1, Z', levNeg, ...
+                'LineColor', colNeg, 'LineWidth', 0.5, 'LineStyle', '--');
+        end
+        hold(axC, 'off');
+        axC.XDir  = 'reverse';
+        axC.YDir  = 'reverse';
+        axC.XGrid = 'off';
+        axC.YGrid = 'off';
+        xlabel(axC, sprintf('F2 (%s) [ppm]', nmrData.params.nucleus));
+        ylabel(axC, sprintf('F1 (%s) [ppm]', i_f1nucleus(nmrData)));
+        xlim(axC, [min(ppmF2), max(ppmF2)]);
+        ylim(axC, [min(ppmF1), max(ppmF1)]);
+        if ~isempty(opt.Title)
+            title(axC, opt.Title);
+        else
+            autoT = sprintf('%s  %s / %s', nmrData.info.vendor, ...
+                nmrData.params.nucleus, i_f1nucleus(nmrData));
+            title(axC, autoT);
+        end
+        hFig = ancestor(axC, 'figure');
+        varargout{1} = axC;
+        if nargout >= 2
+            varargout{2} = hFig;
+        end
+        nmr.util.log.info( ...
+            'plotContour2D: F2=%d pts, F1=%d pts, base=%.3g, vendor=%s (UIAxes)', ...
+            numel(ppmF2), numel(ppmF1), opt.Base, nmrData.info.vendor);
+        return;
+    end
 
     %% Create / reuse figure
     if isempty(opt.Parent)
@@ -211,6 +262,7 @@
     axF1.YDir      = 'reverse';   % matches axC Y direction
     axF1.XTickLabel = {};
     axF1.YTickLabel = {};
+    axF1.Color     = 'none';      % transparent background: reveals axC Y-axis tick labels
     axF1.LineWidth = axLW;
     axF1.XGrid     = 'off';
     axF1.YGrid     = 'off';

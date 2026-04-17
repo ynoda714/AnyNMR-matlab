@@ -44,6 +44,9 @@ function result = runPCA(T, varargin)
 %
 %   % autoscale + retain first 3 components only
 %   result = nmr.ml.runPCA(T, 'NumComponents', 3, 'Scale', 'auto');
+%
+% See also: nmr.ml.runPLSDA, nmr.ml.toTable, nmr.ml.buildFeatureMatrix,
+%           nmr.ml.attachMl
 
     % --- Argument parser ---
     p = inputParser;
@@ -52,9 +55,9 @@ function result = runPCA(T, varargin)
     addParameter(p, 'NumComponents', [], ...
         @(x) isnumeric(x) && isscalar(x) && x == floor(x) && x >= 1);
     addParameter(p, 'Scale',     'center', ...
-        @(x) ischar(x) && ismember(lower(x), {'center','auto','none'}));
+        @(x) (ischar(x) || isstring(x)) && ismember(lower(char(x)), {'center','auto','none'}));
     addParameter(p, 'Algorithm', 'svd', ...
-        @(x) ischar(x) && ismember(lower(x), {'svd','eig'}));
+        @(x) (ischar(x) || isstring(x)) && ismember(lower(char(x)), {'svd','eig'}));
     parse(p, T, varargin{:});
     opt = p.Results;
 
@@ -103,15 +106,16 @@ function result = runPCA(T, varargin)
     end
 
     % --- Assemble result ---
+    nCompActual          = size(score, 2);   % may be < requested (Economy SVD)
     result.score         = score;
     result.coeff         = coeff;
     result.latent        = latent;
-    result.explained     = explained;
-    result.cum_explained = cumsum(explained);
+    result.explained     = explained(1:nCompActual);    % trim to retained components
+    result.cum_explained = cumsum(explained(1:nCompActual));
     result.mu            = mu_out;
     result.sigma         = sigma_out;
     result.ppm           = ppm_vals;
-    result.nComp         = size(score, 2);   % may be truncated by Economy SVD
+    result.nComp         = nCompActual;
     result.N             = N;
     result.nFeatures     = nFeat;
     result.scale         = scale;

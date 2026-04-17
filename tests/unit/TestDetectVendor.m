@@ -102,5 +102,50 @@ classdef TestDetectVendor < matlab.unittest.TestCase
             testCase.touch(fullfile(d, 'acqus'));
             testCase.verifyEqual(nmr.util.detectVendor(d), 'Varian');
         end
+
+        %% --- JCAMP-DX detection (ADR-026) ---
+        function testJcampDxJdxExtension(testCase)
+            p = fullfile(testCase.TempDir, 'spectrum.jdx');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'JCAMP-DX');
+        end
+
+        function testJcampDxDxExtension(testCase)
+            p = fullfile(testCase.TempDir, 'spectrum.dx');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'JCAMP-DX');
+        end
+
+        function testJcampDxCaseInsensitive(testCase)
+            p = fullfile(testCase.TempDir, 'spectrum.JDX');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'JCAMP-DX');
+        end
+
+        function testJcampExtension(testCase)
+        % .jcamp extension (NMRShiftDB2 format) should be detected as JCAMP-DX (D-4)
+            p = fullfile(testCase.TempDir, 'peaks.jcamp');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'JCAMP-DX');
+        end
+
+        function testJcampExtensionCaseInsensitive(testCase)
+            p = fullfile(testCase.TempDir, 'peaks.JCAMP');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'JCAMP-DX');
+        end
+
+        %% --- nmrML detection (ADR-026) ---
+        function testNmrMlExtension(testCase)
+            p = fullfile(testCase.TempDir, 'sample.nmrML');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'nmrML');
+        end
+
+        function testNmrMlCaseInsensitive(testCase)
+            p = fullfile(testCase.TempDir, 'sample.NMRML');
+            testCase.touch(p);
+            testCase.verifyEqual(nmr.util.detectVendor(p), 'nmrML');
+        end
     end
 end

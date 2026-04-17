@@ -14,6 +14,13 @@ function synthPath = generateSyntheticVarian2D(outputDir, opts)
 %   sw1         - F1 sweep width Hz             (default: 6000.0)
 %   ni          - Number of t1 increments       (default: 16)
 %   dfrq        - F1 decoupler frequency MHz    (default: same as sfrq)
+%   dn2         - Third-channel nucleus label    (default: "" = omit from procpar)
+%                 Set to "N15" to test 15N indirect detection in loadVarian.
+%                 When non-empty, the 'dn2' procpar entry is written; loadVarian
+%                 uses dfrq2/sfrq gyromagnetic ratio to trigger is15N_f1 detection.
+%   dfrq2       - Third-channel frequency MHz    (default: -1 = same as dfrq)
+%                 Written as 'dfrq2' in procpar regardless of dn2.
+%                 Set explicitly (e.g. 81.05 at sfrq=800) to simulate 15N channel.
 %   nucleus1    - F2 nucleus                    (default: "H1")
 %   nucleus2    - F1 nucleus                    (default: "H1")
 %   seqfil      - Pulse sequence name           (default: "gCOSY")
@@ -34,6 +41,10 @@ function synthPath = generateSyntheticVarian2D(outputDir, opts)
         opts.sw1        (1,1) double = 6000.0
         opts.ni         (1,1) double = 16
         opts.dfrq       (1,1) double = -1          % -1 = use sfrq
+        opts.reffrq     (1,1) double = -1          % F2 TMS reference freq MHz (-1 = omit from procpar)
+        opts.reffrq1    (1,1) double = -1          % F1 TMS reference freq MHz (-1 = omit from procpar)
+        opts.dn2        (1,1) string = ""           % third channel nucleus ('N15' etc.)  '' = omit
+        opts.dfrq2      (1,1) double = -1          % third channel frequency MHz (-1 = same as dfrq)
         opts.nucleus1   (1,1) string = "H1"
         opts.nucleus2   (1,1) string = "H1"
         opts.seqfil     (1,1) string = "gCOSY"
@@ -56,6 +67,12 @@ function synthPath = generateSyntheticVarian2D(outputDir, opts)
         dfrq = opts.sfrq;
     else
         dfrq = opts.dfrq;
+    end
+
+    if opts.dfrq2 < 0
+        dfrq2 = dfrq;
+    else
+        dfrq2 = opts.dfrq2;
     end
 
     np = nF2 * 2;       % total real+imag points per FID
@@ -127,7 +144,7 @@ function synthPath = generateSyntheticVarian2D(outputDir, opts)
 
     % --- Write procpar ---
     procparPath = fullfile(synthPath, 'procpar');
-    writeProcpar(procparPath, opts, np, at, nblocks, ni, dfrq);
+    writeProcpar(procparPath, opts, np, at, nblocks, ni, dfrq, dfrq2, opts.reffrq, opts.reffrq1);
 
     % --- Write fid binary (Big-endian, float32, Varian format) ---
     fidFilePath = fullfile(synthPath, 'fid');
@@ -135,7 +152,7 @@ function synthPath = generateSyntheticVarian2D(outputDir, opts)
 end
 
 %% ====================================================================
-function writeProcpar(filepath, opts, np, at, nblocks, ni, dfrq)
+function writeProcpar(filepath, opts, np, at, nblocks, ni, dfrq, dfrq2, reffrq, reffrq1)
     fid = fopen(filepath, 'w');
     c   = onCleanup(@() fclose(fid));
 
@@ -153,9 +170,18 @@ function writeProcpar(filepath, opts, np, at, nblocks, ni, dfrq)
     writeNumParam(fid, 'sw1',    1, opts.sw1);
     writeNumParam(fid, 'ni',     7, ni);
     writeNumParam(fid, 'dfrq',   5, dfrq);
-    writeNumParam(fid, 'dfrq2',  5, dfrq);
+    writeNumParam(fid, 'dfrq2',  5, dfrq2);
+    if reffrq >= 0
+        writeNumParam(fid, 'reffrq',  1, reffrq);
+    end
+    if reffrq1 >= 0
+        writeNumParam(fid, 'reffrq1', 1, reffrq1);
+    end
     writeStrParam(fid, 'tn',     char(opts.nucleus1));
     writeStrParam(fid, 'dn',     char(opts.nucleus2));
+    if opts.dn2 ~= ""
+        writeStrParam(fid, 'dn2', char(opts.dn2));
+    end
     writeStrParam(fid, 'seqfil', char(opts.seqfil));
     writeStrParam(fid, 'solvent','CDCl3');
     writeNumParam(fid, 'temp',   1, 25.0);

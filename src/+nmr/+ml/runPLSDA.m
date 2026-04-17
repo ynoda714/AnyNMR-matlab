@@ -62,6 +62,9 @@ function result = runPLSDA(T, labels, varargin)
 %   % Check accuracy with 5-fold CV
 %   result = nmr.ml.runPLSDA(T, labels, 'CVFolds', 5);
 %   fprintf('CV accuracy: %.1f%%\n', result.cv.accuracy * 100);
+%
+% See also: nmr.ml.runPCA, nmr.ml.toTable, nmr.ml.buildFeatureMatrix,
+%           nmr.ml.attachMl
 
     % --- Argument parser ---
     p = inputParser;
@@ -71,7 +74,7 @@ function result = runPLSDA(T, labels, varargin)
     addParameter(p, 'NumComponents', [], ...
         @(x) isnumeric(x) && isscalar(x) && x == floor(x) && x >= 1);
     addParameter(p, 'Scale',    'center', ...
-        @(x) ischar(x) && ismember(lower(x), {'center','auto','none'}));
+        @(x) (ischar(x) || isstring(x)) && ismember(lower(char(x)), {'center','auto','none'}));
     addParameter(p, 'CVFolds',  0, ...
         @(x) isnumeric(x) && isscalar(x) && (x == 0 || x >= 2));
     parse(p, T, labels, varargin{:});

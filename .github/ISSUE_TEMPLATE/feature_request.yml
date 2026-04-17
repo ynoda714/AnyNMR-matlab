@@ -1,0 +1,71 @@
+name: Feature Request
+description: Suggest a new feature or improvement for AnyNMR
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for suggesting a feature!
+        Feature requests with a concrete use case and a link to publicly accessible test data
+        are much more likely to be implemented.
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case
+      description: What are you trying to achieve? Describe the problem, not just the solution.
+      placeholder: "e.g., I want to process Varian ROESY 2D data, but the loader currently returns an error..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New vendor / instrument support
+        - New experiment type (2D or other)
+        - New nucleus support
+        - Open format support (JCAMP-DX, nmrML, MaiML, etc.)
+        - Processing improvement (baseline, phase, peak fitting, etc.)
+        - Quantification (qNMR)
+        - Multivariate analysis / ML
+        - Visualization / export
+        - App Designer GUI
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: vendor_experiment
+    attributes:
+      label: Vendor / Experiment Type (if applicable)
+      placeholder: "e.g., Bruker ¹³C DEPT-135, Varian HSQC, JEOL DOSY"
+
+  - type: input
+    id: data_url
+    attributes:
+      label: Public Dataset URL (if available)
+      description: >
+        A link to publicly accessible example data (MetaboLights, BMRB, HMDB, SDBS, Zenodo)
+        demonstrating the need. This greatly accelerates implementation.
+      placeholder: "https://zenodo.org/records/..."
+
+  - type: textarea
+    id: proposed_api
+    attributes:
+      label: Proposed API / Behavior (optional)
+      description: If you have an idea for how the feature should work, describe it here.
+      placeholder: |
+        ```matlab
+        nmrData = nmr.io.loadVarian('path/to/roesy.fid');
+        nmrData = nmr.processing.doFFT2D(nmrData);
+        nmr.visualization.plotSpectrum2D(nmrData);
+        ```
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional Context
+      description: References, related issues, or any other relevant information
