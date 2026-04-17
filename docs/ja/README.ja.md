@@ -1,5 +1,7 @@
 # AnyNMR
 
+> 🇬🇧 [English](../../README.md)
+
 **Open any NMR data.**
 
 [![Open in MATLAB Online](https://www.mathworks.com/images/responsive/global/open-in-matlab-online.svg)](https://matlab.mathworks.com/open/github/v1?repo=ynoda714/AnyNMR&file=main_nmr.m)

@@ -1,5 +1,7 @@
 # Test Catalog — AnyNMR
 
+> 🇯🇵 [日本語](ja/test_catalog.ja.md)
+
 > **50 test classes** in `tests/unit/`.  
 > Total: **1,420 PASS / 0 FAIL** (excluding `TestReproduction`).  
 > `TestReproduction`: **15 tests** (full-pipeline integration tests with real data).  
