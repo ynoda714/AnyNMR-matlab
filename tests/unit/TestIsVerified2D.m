@@ -66,7 +66,7 @@ classdef TestIsVerified2D < matlab.unittest.TestCase
         end
 
         function testDqfcosy(testCase)
-            testCase.verifyTrue(nmr.util.isVerified2D(testCase.make2D('dqfcosy')));
+            testCase.verifyFalse(nmr.util.isVerified2D(testCase.make2D('dqfcosy')));
         end
 
         %% --- HSQC family → true ---

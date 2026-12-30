@@ -8,7 +8,7 @@
 %   dataPath - Path to .fid folder containing 'fid' and 'procpar'
 %
 % Output:
-%   nmrData - Standard nmrData structure (see docs/nmr_data_spec.md)
+%   nmrData - Standard nmrData structure (see docs/function_reference.md)
 %
 % See also: nmr.io.loadBruker, nmr.io.loadJeol, nmr.io.loadJcampDx,
 %           nmr.io.loadNmrMl, nmr.io.validateNmrData
@@ -32,6 +32,7 @@
 
     % --- Parse procpar ---
     params = parseProcpar(procparFile);
+    requireParameters(params, {'sfrq', 'sw', 'np', 'tn', 'at'}, procparFile);
     nmr.util.log.debug('procpar parsed: sfrq=%.6f MHz, sw=%.2f Hz, np=%d, tn=%s', ...
         params.sfrq, params.sw, params.np, params.tn);
 
@@ -62,6 +63,13 @@
     end
     sw1_present = isfield(params, 'sw1') && params.sw1 > 0;
     is2D = (ni > 1) && sw1_present && ~isDOSY;
+
+    % Sparse (non-uniform) sampling has no reconstruction here, so stop.
+    if is2D && ((isfield(params, 'sampling') && strcmpi(params.sampling, 'sparse')) || ...
+                (isfield(params, 'SPARSE') && strcmpi(params.SPARSE, 'y')))
+        error('nmr:io:loadVarian:unsupportedNus', ...
+            'Non-uniformly sampled (NUS) 2D data are not supported: %s', dataPath);
+    end
 
     % Warn explicitly when nblocks > 1 but not classified as 2D or DOSY.
     if ~is2D && ~isDOSY && fileHeader.nblocks > 1
@@ -252,6 +260,17 @@
     nmr.util.log.info('Varian data loaded: %s (%d pts x %d blocks, %s, %.1f MHz, dim=%d)', ...
         dataPath, nComplexPts, fileHeader.nblocks, nmrData.params.nucleus, ...
         params.sfrq, nmrData.raw.dim);
+end
+
+%% ====================================================================
+%  requireParameters - Stop with the name of a missing parameter
+%  ====================================================================
+function requireParameters(params, names, file)
+    missing = names(~isfield(params, names));
+    if ~isempty(missing)
+        error('nmr:io:loadVarian:missingParameter', ...
+            'Required parameter %s is missing in: %s', strjoin(missing, ', '), file);
+    end
 end
 
 %% ====================================================================

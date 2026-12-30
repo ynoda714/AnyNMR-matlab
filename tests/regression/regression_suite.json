@@ -229,13 +229,13 @@
       "experiment": "zg",
       "software_version": "Delta_5.x",
       "rel_path": "data/external/Rutin_NMRdata_400MHz_DMSOd6_Jeol/Rutin_NMRdata_400MHz_DMSOd6_Jeol/Rutin_3080ug200uL_DMSOd6_qHNMR_400MHz_Jeol.jdf",
-      "description": "JEOL Delta 5.x; 1H qHNMR; BF=399.78MHz; 30930pts; DMSO-d6; in-house Rutin",
+      "description": "JEOL Delta 5.x; 1H qHNMR; BF=399.78MHz; 32768pts; DMSO-d6; in-house Rutin",
       "expected": {
         "bf_min": 398.0,
         "bf_max": 401.0,
         "sw_hz_min": 7000,
         "sw_hz_max": 12000,
-        "npts": 30930,
+        "npts": 32768,
         "nucleus": "1H",
         "snr_min": 500,
         "expected_status": "pass"

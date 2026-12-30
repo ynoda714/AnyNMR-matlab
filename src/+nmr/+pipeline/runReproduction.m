@@ -11,7 +11,8 @@
 %   report = nmr.pipeline.runReproduction('Headless', true)
 %
 % Name-Value Options:
-%   'OutputDir'  char   Output directory. Default: result/reproduction/
+%   'OutputDir'  char   Output directory. Default: a new
+%                       result/runs/<YYYYMMDD_HHMMSS>_reproduction/ folder
 %   'Headless'   logical  Skip figure creation (for automated testing). Default false.
 %
 % Output fields (report struct):
@@ -318,16 +319,11 @@ function res = i_process1D(nmrData, tc, outDir, headless, res)
 
     is13C = any(strcmpi(tc.refType, {'rutin_13c','generic13c'}));
     if is13C
-        % A-3 (13C): validate absolute ppm range based on refType
-        % generic13c (Bruker/Varian): full coverage [-10, 220] expected
-        % rutin_13c  (JEOL carrier near TMS, SW~250 ppm): range ~[-125, +125]
-        if strcmpi(tc.refType, 'generic13c')
-            res.checks.ppm_range_ok = (res.checks.ppm_min <= 20) && ...
-                                       (res.checks.ppm_max >= 100);   % >=100 ppm covers aromatic region
-        else  % rutin_13c: more lenient -- JEOL 13C carrier near TMS, max ~125 ppm
-            res.checks.ppm_range_ok = (res.checks.ppm_min <= 20) && ...
-                                       (res.checks.ppm_max >= 100);
-        end
+        % A-3 (13C): the axis must reach <= 20 ppm and >= 100 ppm (aromatic
+        % region).  The threshold is lenient enough for JEOL data, whose 13C
+        % carrier sits near TMS (range about [-125, +125] ppm).
+        res.checks.ppm_range_ok = (res.checks.ppm_min <= 20) && ...
+                                   (res.checks.ppm_max >= 100);
         res.checks.ppm_sweep_ppm = res.checks.ppm_max - res.checks.ppm_min;
     else
         % A-3 (1H): absolute axis must cover [0, 9] ppm range
@@ -506,7 +502,7 @@ function res = i_process2D(nmrData, tc, outDir, headless, res)
     end
     % A-4: HSQC cross-peak region checks
     if isfield(res.checks, 'hsqc_aliphatic_ok') && ~res.checks.hsqc_aliphatic_ok
-        failReasons{end+1} = 'HSQC: no aliphatic CH signal (F2 0.5-4 ppm, F1 10-60 ppm)';
+        failReasons{end+1} = 'HSQC: no aliphatic CH signal (F2 0.5-4 ppm, F1 10-115 ppm)';
     end
     if isfield(res.checks, 'hsqc_aromatic_ok') && ~res.checks.hsqc_aromatic_ok
         failReasons{end+1} = 'HSQC: no aromatic CH signal (F2 6-9 ppm, F1 90-145 ppm)';

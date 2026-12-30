@@ -61,7 +61,7 @@ body:
         ```matlab
         nmrData = nmr.io.loadVarian('path/to/roesy.fid');
         nmrData = nmr.processing.doFFT2D(nmrData);
-        nmr.visualization.plotSpectrum2D(nmrData);
+        nmr.visualization.plotContour2D(nmrData);
         ```
 
   - type: textarea

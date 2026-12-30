@@ -1,8 +1,8 @@
+[← README](../README.md) | 🇯🇵 [日本語](ja/function_catalog.ja.md)
+
 # Function Catalog — AnyNMR
 
-> 🇯🇵 [日本語](ja/function_catalog.ja.md)
-
-> **62 functions** across 7 packages (v1.0.0).  
+> **66 functions** across 7 packages (v2.0.0).
 > Full API signatures and options → [function_reference.md](function_reference.md)  
 > Algorithm rationale and test strategy → [algorithm_guide.md](algorithm_guide.md)
 >
@@ -20,116 +20,119 @@
 
 ---
 
-## nmr.io — Data I/O (9 functions)
+## nmr.io — Data I/O (10 functions)
 
-All parsers produce a normalized `nmrData` struct. Vendor-specific preprocessing is fully
-encapsulated inside each parser so that `raw.fid` is a clean FID ready for FFT.
+Parsers use a common `nmrData` structure; spectrum inputs set `spec` and leave `raw.fid` empty. Vendor preprocessing is performed by the loaders.
 
 | # | Function | Signature | Description |
 |---|---|---|---|
-| 1 | `loadBruker` | `nmrData = nmr.io.loadBruker(dataPath)` | Load Bruker experiment folder (`fid`/`ser` + `acqus`). GRPDLY digital filter correction applied automatically. DOSY: reads `difflist`/`vdlist` → `raw.grad` (T/m). |
-| 2 | `loadVarian` | `nmrData = nmr.io.loadVarian(dataPath)` | Load Varian/Agilent `.fid` folder (`procpar` + `fid`). Status-bit dtype detection. 2D: auto-detects ¹⁵N F1 channel via gyromagnetic ratio. DOSY: `gzlvl1` array detection. |
-| 3 | `loadJeol` | `nmrData = nmr.io.loadJeol(filePath)` | Load JEOL `.jdf` binary (1024 B header, BE/LE, Delta 5.x). Legacy Delta format auto-detection for arrayed FID (J-03). DOSY: companion file or `GRAD_AMP` block. |
-| 4 | `loadJcampDx` | `nmrData = nmr.io.loadJcampDx(filePath)` | Load JCAMP-DX `.jdx`/`.dx`. AFFN + ASDF (SQZ/DIF/DUP) encoding. NTuples R+I pages (JDX-7). |
-| 5 | `loadNmrMl` | `nmrData = nmr.io.loadNmrMl(filePath)` | Load nmrML 1.0 XML. Base64+IEEE754 FID decode (Complex128/64). nmrCV vocabulary mapping. |
-| 6 | `validateNmrData` | `nmr.io.validateNmrData(nmrData)` | Validate `nmrData` struct: required fields, types, and consistency. Called after every parser. |
-| 7 | `exportJson` | `nmr.io.exportJson(nmrData, filePath, ...)` | Export `nmrData` params/info/proc/peaks/quant to JSON. `'IncludeData'` true adds `spec.data`/`raw.fid`. |
-| 8 | `exportJcampdx` | `nmr.io.exportJcampdx(nmrData, filePath)` | Export to JCAMP-DX 5.01 AFFN (FID or spectrum). Round-trips with `loadJcampDx` (ADR-029). |
-| 9 | `exportNmrMl` | `nmr.io.exportNmrMl(nmrData, filePath)` | Export to nmrML 1.0 XML, Complex128 base64. Round-trips with `loadNmrMl` (ADR-029). |
+| 1 | `loadAuto` | `nmrData = nmr.io.loadAuto(dataPath)` | Auto-detect vendor via `detectVendor` and delegate to the appropriate loader. Primary entry point for App Designer GUI. |
+| 2 | `loadBruker` | `nmrData = nmr.io.loadBruker(dataPath)` | Loads Bruker data with GRPDLY correction. For DOSY, when available: gradients from `difflist`, δ from P[30], Δ from D[20]. |
+| 3 | `loadVarian` | `nmrData = nmr.io.loadVarian(dataPath)` | Load Varian/Agilent `.fid` folder (`procpar` + `fid`). Status-bit dtype detection. 2D: auto-detects ¹⁵N F1 channel via gyromagnetic ratio. DOSY: `gzlvl1` array detection. |
+| 4 | `loadJeol` | `nmrData = nmr.io.loadJeol(dataPath)` | Reads JEOL JDF fixed header fields through at least byte 1296, checks the endian flag and reads data in the byte order it gives. Handles legacy arrayed FID and DOSY metadata. |
+| 5 | `loadJcampDx` | `nmrData = nmr.io.loadJcampDx(filePath)` | Load JCAMP-DX `.jdx`/`.dx`. AFFN + ASDF (SQZ/DIF/DUP) encoding. NTuples R+I pages. |
+| 6 | `loadNmrMl` | `nmrData = nmr.io.loadNmrMl(filePath)` | Load nmrML 1.0 XML. Base64+IEEE754 FID decode (Complex128/64). nmrCV vocabulary mapping. |
+| 7 | `validateNmrData` | `nmr.io.validateNmrData(nmrData)` | Validate `nmrData` struct: required fields, types, and consistency. Called after every parser. |
+| 8 | `exportJson` | `nmr.io.exportJson(nmrData, filePath, ...)` | Exports metadata; `IncludeData` defaults to false. When true, includes `orig_header`, the real spectrum and FID real part as `raw_fid_real`. |
+| 9 | `exportJcampdx` | `nmr.io.exportJcampdx(nmrData, filePath)` | Exports 1D FID or spectrum; spectrum round-trip preserves only the real part. The ppm reference is kept. |
+| 10 | `exportNmrMl` | `nmr.io.exportNmrMl(nmrData, filePath)` | Exports 1D data as nmrML; the ppm reference is kept when AnyNMR reads the file back. |
 
 ---
 
-## nmr.processing — Spectral Processing (26 functions)
+## nmr.processing — Spectral Processing (30 functions)
 
-All processing functions take `nmrData` in and return `nmrData` out. Operations are logged
-automatically to `proc.history` (operation, params, timestamp).
+Many processing functions update `nmrData` and record history; some return values or result structs, and a no-op can return without a history entry.
 
 ### Pipeline Preset
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 10 | `applyPreset` | `nmrData = nmr.processing.applyPreset(nmrData, presetName, ...)` | 🟡 | Apply a named processing pipeline in one call. 7 presets: `standard_1H`, `water_suppressed_1H`, `standard_13C`, `high_res_1H`, `standard_19F`, `2D_homonuclear`, `2D_heteronuclear`. |
+| 11 | `applyPreset` | `nmrData = nmr.processing.applyPreset(nmrData, presetName, ...)` | 🟡 | Apply a named processing pipeline in one call. 7 presets: `standard_1H`, `water_suppressed_1H`, `standard_13C`, `high_res_1H`, `standard_19F`, `2D_homonuclear`, `2D_heteronuclear`. |
 
 ### Pre-FFT
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 11 | `applyWindow` | `nmrData = nmr.processing.applyWindow(nmrData, type, ...)` | 🟡 | Apply window function to FID. Types: `'em'`, `'gm'`, `'sine'`. Default lb is nucleus-dependent (¹H: 0.3, ¹³C: 2.0 Hz). |
-| 12 | `zeroFill` | `nmrData = nmr.processing.zeroFill(nmrData, ...)` | 🟢 | Zero-fill FID to next power of 2. Default factor=2. |
+| 12 | `applyWindow` | `nmrData = nmr.processing.applyWindow(nmrData, type, ...)` | 🟡 | Apply `em`, `gm`, `sine` or `matched` window. Default LB: em 0.5 Hz, gm 0; presets specify their own values. |
+| 13 | `defaultLineBroadening` | `lb = nmr.processing.defaultLineBroadening(nucleus)` | 🟢 | App default LB (Hz): 13C 2.0, 19F 1.0, 31P 5.0, others 0.5. |
+| 14 | `zeroFill` | `nmrData = nmr.processing.zeroFill(nmrData, ...)` | 🟢 | Factor mode rounds to the next power of two (default factor 2); positive `npts` uses the explicit size, with no change if not larger. |
 
 ### FFT
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 13 | `doFFT` | `nmrData = nmr.processing.doFFT(nmrData, ...)` | 🟢 | 1D FFT/iFFT with first-point correction. |
-| 14 | `doFFT2D` | `nmrData = nmr.processing.doFFT2D(nmrData, ...)` | 🟢 | 2D FFT with FnMODE auto-detection (States/TPPI/Echo-AntiEcho). |
+| 15 | `processFid` | `nmrData = nmr.processing.processFid(nmrData, winFunc, lb, zf)` | 🟡 | Apply window, zero fill and transform. |
+| 16 | `doFFT` | `nmrData = nmr.processing.doFFT(nmrData, ...)` | 🟢 | 1D FFT/iFFT. First-point correction applies only forward and may be skipped automatically via `first_point_corr_skip`. |
+| 17 | `transformFid` | `nmrData = nmr.processing.transformFid(nmrData)` | 🟢 | Run 2D or 1D FFT according to data dimension. |
+| 18 | `doFFT2D` | `nmrData = nmr.processing.doFFT2D(nmrData, ...)` | 🟢 | 2D FFT according to required `params.fnmode_f1`. |
 
 ### Phase Correction
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 15 | `autoPhase` | `nmrData = nmr.processing.autoPhase(nmrData, ...)` | 🟢/🟡 | Entropy-minimization automatic phase correction (Chen 2002). Standard experiments: Auto. Water-suppressed: Preset (`method='abs'`). |
-| 16 | `correctPhase` | `nmrData = nmr.processing.correctPhase(nmrData, ph0, ph1, ...)` | 🔵 | Manual phase correction with explicit ph0/ph1. |
-| 17 | `autoPhaseF1` | `nmrData = nmr.processing.autoPhaseF1(nmrData, ...)` | 🟡 | Automatic F1 phase correction for 2D spectra via F2-integral-projection entropy minimization (ADR-024). |
-| 18 | `correctPhaseF1` | `nmrData = nmr.processing.correctPhaseF1(nmrData, ph0, ph1, ...)` | 🔵 | Manual F1 phase correction applied uniformly to all F2 rows. ADR-024. |
-| 19 | `interactivePhase` | `nmrDataOut = nmr.processing.interactivePhase(nmrData, ...)` | 🔵 | uifigure slider UI for interactive phase adjustment (R2025a+). |
+| 19 | `autoPhase` | `nmrData = nmr.processing.autoPhase(nmrData, ...)` | 🟢/🟡 | Entropy-minimization automatic phase correction (Chen 2002). Standard experiments: Auto. Water-suppressed: Preset (`method='abs'`). |
+| 20 | `setPhase` | `nmrData = nmr.processing.setPhase(phaseRef, ph0, ph1)` | 🔵 | Set absolute phase angles relative to recorded phase. |
+| 21 | `correctPhase` | `nmrData = nmr.processing.correctPhase(nmrData, ph0, ph1, ...)` | 🔵 | Manual phase correction with explicit ph0/ph1. |
+| 22 | `autoPhaseF1` | `nmrData = nmr.processing.autoPhaseF1(nmrData, ...)` | 🟡 | Automatic F1 phase correction for 2D spectra via F2-integral-projection entropy minimization. |
+| 23 | `correctPhaseF1` | `nmrData = nmr.processing.correctPhaseF1(nmrData, ph0, ph1, ...)` | 🔵 | Manual F1 phase correction applied uniformly to all F2 rows. |
+| 24 | `interactivePhase` | `nmrDataOut = nmr.processing.interactivePhase(nmrData, ...)` | 🔵 | uifigure slider UI for interactive phase adjustment. |
 
 ### Baseline and Reference
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 20 | `correctBaseline` | `nmrData = nmr.processing.correctBaseline(nmrData, ...)` | 🟢/🟡 | Baseline correction. Methods: `'poly'` (Auto), `'als'`, `'snip'`, `'auto'` (nucleus-dependent Preset). ADR-021. |
-| 21 | `setReference` | `nmrData = nmr.processing.setReference(nmrData, refPpm, ...)` | 🔵 | Non-destructive ppm reference calibration. Recalculates axes without modifying data (ADR-001). |
-| 22 | `calibrateReference` | `nmrData = nmr.processing.calibrateReference(nmrData, ...)` | 🟡 | Auto-calibrate ppm reference using solvent residual peak. |
+| 25 | `correctBaseline` | `nmrData = nmr.processing.correctBaseline(nmrData, ...)` | 🟢/🟡 | Baseline correction. Methods: `'poly'` (Auto), `'als'`, `'snip'`, `'auto'` (nucleus-dependent Preset). |
+| 26 | `setReference` | `nmrData = nmr.processing.setReference(nmrData, refPpm, ...)` | 🔵 | Non-destructive ppm reference calibration. Recalculates axes without modifying data. |
+| 27 | `calibrateReference` | `nmrData = nmr.processing.calibrateReference(nmrData, ...)` | 🟡 | Auto-calibrate ppm reference using solvent residual peak. |
 
 ### Peak Detection and Fitting
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 23 | `pickPeaks` | `nmrData = nmr.processing.pickPeaks(nmrData, ...)` | 🟢/🟡 | `findpeaks` wrapper. Standard: Auto. Water-suppressed: Preset (`excludeRegions=[4.2 5.2]`). |
-| 24 | `fitPeaks` | `nmrData = nmr.processing.fitPeaks(nmrData, ...)` | 🟡 | Lorentzian/pseudo-Voigt peak fitting with T2* computation. Simultaneous fit for overlapping peaks (ADR-022). |
-| 25 | `detectCorrelations` | `nmrData = nmr.processing.detectCorrelations(nmrData, ...)` | 🟡 | 2D cross-peak detection via pure-MATLAB local maxima (no Image Processing Toolbox). Outputs → `nmrData.correlations` (ADR-023). |
+| 28 | `pickPeaks` | `nmrData = nmr.processing.pickPeaks(nmrData, ...)` | 🟢/🟡 | `findpeaks` wrapper. Standard: Auto. Water-suppressed: Preset (`excludeRegions=[4.2 5.2]`). |
+| 29 | `fitPeaks` | `nmrData = nmr.processing.fitPeaks(nmrData, ...)` | 🟡 | Lorentzian/pseudo-Voigt peak fitting with T2* computation. Simultaneous fit for overlapping peaks. |
+| 30 | `detectCorrelations` | `nmrData = nmr.processing.detectCorrelations(nmrData, ...)` | 🟡 | 2D cross-peak detection via pure-MATLAB local maxima (no Image Processing Toolbox). Outputs → `nmrData.correlations`. |
 
 ### SNR and T2* Estimation
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 26 | `estimateSNR` | `nmrData = nmr.processing.estimateSNR(nmrData, ...)` | 🟢 | SNR estimation per ASTM E386-90. Sets `proc.snr` and `proc.snr_noise_region`. |
-| 27 | `estimateSNR2D` | `nmrData = nmr.processing.estimateSNR2D(nmrData, ...)` | 🟢 | 2D SNR via corner-noise method. Adds F1 fields to `proc.snr_noise_region`. |
-| 28 | `estimateT2starFid` | `t2star = nmr.processing.estimateT2starFid(nmrData, ...)` | 🟡 | T2* estimation from FID time-domain log-linear regression. No Toolbox required. |
-| 29 | `optimizeMatchedLbScale` | `result = nmr.processing.optimizeMatchedLbScale(nmrData, ...)` | 🟡 | Automatic matched-filter LB optimization using a multiplicative penalty. |
+| 31 | `estimateSNR` | `nmrData = nmr.processing.estimateSNR(nmrData, ...)` | 🟢 | Divide the maximum real signal by the noise standard deviation after MAD outlier removal; stores SNR and noise region. |
+| 32 | `estimateSNR2D` | `nmrData = nmr.processing.estimateSNR2D(nmrData, ...)` | 🟢 | 2D SNR via corner-noise method. Adds F1 fields to `proc.snr_noise_region`. |
+| 33 | `estimateT2starFid` | `t2star = nmr.processing.estimateT2starFid(nmrData, ...)` | 🟡 | T2* estimation from FID time-domain log-linear regression. No Toolbox required. |
+| 34 | `optimizeMatchedLbScale` | `result = nmr.processing.optimizeMatchedLbScale(nmrData, ...)` | 🟡 | Automatic matched-filter LB optimization using a multiplicative penalty. |
 
 ### qNMR
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 30 | `integrate` | `nmrData = nmr.processing.integrate(nmrData, regions, ...)` | 🔵 | Integrate specified ppm regions (Simpson's rule). Results stored in `quant.regions`. |
-| 31 | `quantify` | `nmrData = nmr.processing.quantify(nmrData, reference, targets, ...)` | 🔵 | Internal-standard qNMR. GUM 2008 uncertainty propagation. |
-| 32 | `validateQuant` | `nmrData = nmr.processing.validateQuant(nmrData, ...)` | 🔵 | qNMR condition validation (traffic-light logic): d1/T1, temperature, linewidth. ADR-014/015. |
+| 35 | `integrate` | `nmrData = nmr.processing.integrate(nmrData, regions, ...)` | 🔵 | Integrate ppm regions with trapz by default; Simpson is selectable. Results in `quant.regions`. |
+| 36 | `quantify` | `nmrData = nmr.processing.quantify(nmrData, reference, targets, ...)` | 🔵 | Internal-standard qNMR. Uncertainty propagation. |
+| 37 | `validateQuant` | `nmrData = nmr.processing.validateQuant(nmrData, ...)` | 🔵 | Validate d1/T1, SNR, integration, pulse, repeated-integration RSD, temperature and experiment type. |
 
 ### DEPT and Assignment
 
 | # | Function | Signature | Auto | Description |
 |---|---|---|:---:|---|
-| 33 | `classifyDeptMultiplicity` | `nmrData = nmr.processing.classifyDeptMultiplicity(nmrData, dept45, dept90, dept135, ...)` | 🔵 | Classify CH/CH₂/CH₃/quaternary from DEPT-45/90/135 by sin^n rule. |
-| 34 | `editHsqcWithDept` | `nmrData = nmr.processing.editHsqcWithDept(nmrData, deptResult, ...)` | 🔵 | Annotate HSQC correlations with DEPT multiplicity results. |
-| 35 | `addAssignment` | `nmrData = nmr.processing.addAssignment(nmrData, peak_id, atom_label, ...)` | 🔵 | Append a manual assignment entry to `nmrData.assignments` (ADR-027). |
+| 38 | `classifyDeptMultiplicity` | `result = nmr.processing.classifyDeptMultiplicity(dept45, dept90, dept135, ...)` | 🔵 | Classify CH/CH₂/CH₃/unknown from DEPT45 peaks and DEPT90/135; quaternary carbons are not detected. |
+| 39 | `editHsqcWithDept` | `nmrData = nmr.processing.editHsqcWithDept(nmrData, deptResult, ...)` | 🔵 | Annotate HSQC correlations with DEPT multiplicity results. |
+| 40 | `addAssignment` | `nmrData = nmr.processing.addAssignment(nmrData, peak_id, atom_label, ...)` | 🔵 | Append a manual assignment entry to `nmrData.assignments`. |
 
 ---
 
 ## nmr.visualization — Visualization (7 functions)
 
-All visualization functions accept `'Parent'` (UIAxes-compatible, ADR-008) and `'Visible'` (ADR-010).
+Plot functions accept `Parent` and `Visible`, except `plotQNMR` accepts only `Visible`; `exportFigure` accepts neither. `plotContour2D` accepts a figure or UIAxes as `Parent`; UIAxes omits projections and interaction.
 
 | # | Function | Signature | Description |
 |---|---|---|---|
-| 36 | `plotSpectrum1D` | `ax = nmr.visualization.plotSpectrum1D(nmrData, ...)` | 1D spectrum plot (XDir=reverse). Peak annotation optional. |
-| 37 | `plotFid` | `ax = nmr.visualization.plotFid(nmrData, ...)` | FID time-domain plot. Modes: `'real'`/`'imag'`/`'abs'`/`'both'`. |
-| 38 | `overlaySpectra` | `ax = nmr.visualization.overlaySpectra(nmrDataArray, ...)` | Overlay multiple spectra with optional normalization. |
-| 39 | `plotContour2D` | `[fig, ax] = nmr.visualization.plotContour2D(nmrData, ...)` | 2D contour plot with F1/F2 projections. |
-| 40 | `plotQNMR` | `fig = nmr.visualization.plotQNMR(nmrData, ...)` | qNMR integration verification figure. |
-| 41 | `plotDOSY` | `[fig, ax] = nmr.visualization.plotDOSY(nmrData, ...)` | 2D DOSY map (ppm × log₁₀D). Gaussian stripe projection per ppm point (ADR-030). |
-| 42 | `exportFigure` | `outPath = nmr.visualization.exportFigure(figOrAx, outPath, ...)` | Export figure to PNG (300 DPI default), PDF (vector), or CSV. |
+| 41 | `plotSpectrum1D` | `ax = nmr.visualization.plotSpectrum1D(nmrData, ...)` | 1D spectrum plot (XDir=reverse). Peak annotation optional. |
+| 42 | `plotFid` | `ax = nmr.visualization.plotFid(nmrData, ...)` | FID time-domain plot. Modes: `'real'`/`'imag'`/`'abs'`/`'both'`. |
+| 43 | `overlaySpectra` | `ax = nmr.visualization.overlaySpectra(nmrDataArray, ...)` | Overlay multiple spectra with optional normalization. |
+| 44 | `plotContour2D` | `[axC, hFig] = nmr.visualization.plotContour2D(nmrData, ...)` | 2D contour with F1/F2 projections; UIAxes omits projections and interaction. |
+| 45 | `plotQNMR` | `fig = nmr.visualization.plotQNMR(nmrData, ...)` | qNMR integration verification figure. |
+| 46 | `plotDOSY` | `[fig, ax] = nmr.visualization.plotDOSY(nmrData, ...)` | DOSY map using `dosy.D`, `dosy.I0`, `dosy.signalMask`; Gaussian stripes only for masked points with finite positive D and positive I0. |
+| 47 | `exportFigure` | `outPath = nmr.visualization.exportFigure(figOrAx, outPath, ...)` | Export figure to PNG (300 DPI default), PDF (vector), or CSV. |
 
 ---
 
@@ -139,11 +142,11 @@ All visualization functions accept `'Parent'` (UIAxes-compatible, ADR-008) and `
 
 | # | Function | Signature | Description |
 |---|---|---|---|
-| 43 | `toTable` | `T = nmr.ml.toTable(nmrDataArray, ...)` | Convert nmrData array to MATLAB table by interpolation. Columns `f0001`…`fN` (ADR-016). |
-| 44 | `buildFeatureMatrix` | `T = nmr.ml.buildFeatureMatrix(nmrDataArray, ...)` | Binning feature matrix + PQN normalization. Columns `b0001`…`bN` (ADR-017). |
-| 45 | `runPCA` | `result = nmr.ml.runPCA(T, ...)` | Principal Component Analysis. Returns scores, loadings, explained variance (ADR-018). |
-| 46 | `runPLSDA` | `result = nmr.ml.runPLSDA(T, labels, ...)` | PLS-DA discriminant analysis with VIP scores and cross-validation (ADR-018). |
-| 47 | `attachMl` | `nmrData = nmr.ml.attachMl(nmrData, mlData)` | Attach ML result to `nmrData.ml` (ADR-020). |
+| 48 | `toTable` | `T = nmr.ml.toTable(nmrDataArray, ...)` | Convert nmrData array to MATLAB table by interpolation. Columns `f0001`…`fN`. |
+| 49 | `buildFeatureMatrix` | `T = nmr.ml.buildFeatureMatrix(nmrDataArray, ...)` | Binning feature matrix + PQN normalization. Columns `b0001`…`bN`. |
+| 50 | `runPCA` | `result = nmr.ml.runPCA(T, ...)` | Principal Component Analysis. Returns scores, loadings, explained variance. |
+| 51 | `runPLSDA` | `result = nmr.ml.runPLSDA(T, labels, ...)` | PLS-DA with VIP scores; cross-validation is optional and disabled by default. |
+| 52 | `attachMl` | `nmrData = nmr.ml.attachMl(nmrData, mlData)` | Attach ML result to `nmrData.ml`. |
 
 ---
 
@@ -151,24 +154,25 @@ All visualization functions accept `'Parent'` (UIAxes-compatible, ADR-008) and `
 
 | # | Function | Signature | Description |
 |---|---|---|---|
-| 48 | `fitRelaxation` | `result = nmr.relax.fitRelaxation(delays, intensities, experiment, ...)` | T1/T2 relaxation fitting. Experiments: `'T1_IR'`, `'T1_SR'`, `'T2_SE'`, `'T2_CPMG'`, `'T2_biexp'`. AIC/BIC model selection (ADR-019/028). |
-| 49 | `plotRelaxation` | `fig = nmr.relax.plotRelaxation(result, ...)` | Relaxation curve visualization. T2_biexp component decomposition display. |
-| 50 | `attachRelax` | `nmrData = nmr.relax.attachRelax(nmrData, relaxResult)` | Attach relaxation result to `nmrData.relax` (ADR-020). |
-| 51 | `computeDosyB` | `bValues = nmr.relax.computeDosyB(nmrData)` | Compute Stejskal-Tanner b-factors: `b = (γδg)²(Δ−δ/3)`. Uses `raw.grad`, `params.dosy_delta/Delta`, `params.nucleus` (ADR-030). |
-| 52 | `fitDOSY` | `result = nmr.relax.fitDOSY(bValues, specMatrix, ...)` | Single-exponential DOSY fit `I(b)=I₀·exp(−bD)` per ppm point. Requires Curve Fitting Toolbox (ADR-030). |
-| 53 | `attachDosy` | `nmrData = nmr.relax.attachDosy(nmrData, result)` | Attach DOSY fit result to `nmrData.dosy` (ADR-030). |
+| 53 | `fitRelaxation` | `result = nmr.relax.fitRelaxation(delays, intensities, experiment, ...)` | Fit T1/T2 models: `T1_IR`, `T1_SR`, `T2_CPMG`, `T2_biexp`. Returns AIC/BIC for comparison. |
+| 54 | `plotRelaxation` | `fig = nmr.relax.plotRelaxation(result, ...)` | Relaxation curve visualization. T2_biexp component decomposition display. |
+| 55 | `attachRelax` | `nmrData = nmr.relax.attachRelax(nmrData, relaxResult)` | Attach relaxation result to `nmrData.relax`. |
+| 56 | `computeDosyB` | `bValues = nmr.relax.computeDosyB(nmrData)` | Compute Stejskal-Tanner b-factors: `b = (γδg)²(Δ−δ/3)`. Uses `raw.grad`, `params.dosy_delta/Delta`, `params.nucleus`. |
+| 57 | `fitDOSY` | `result = nmr.relax.fitDOSY(bValues, specMatrix, ...)` | Single-exponential DOSY fit `I(b)=I₀·exp(−bD)` per ppm point. Requires Curve Fitting Toolbox. |
+| 58 | `attachDosy` | `nmrData = nmr.relax.attachDosy(nmrData, result)` | Attach DOSY fit result to `nmrData.dosy`. |
 
 ---
 
-## nmr.util — Utilities (5 functions/classes)
+## nmr.util — Utilities (6 functions/classes)
 
 | # | Function | Signature | Description |
 |---|---|---|---|
-| 54 | `calcAxes` | `nmrData = nmr.util.calcAxes(nmrData)` | Idempotently recalculate ppm/Hz axes from `bf`/`sw_hz`/`npts`/`ref_ppm`. 2D `_f1` axes also supported (ADR-001). |
-| 55 | `detectVendor` | `vendor = nmr.util.detectVendor(dataPath)` | Auto-detect Bruker/Varian/JEOL/JCAMP-DX from file/folder structure. |
-| 56 | `nucleusTable` | `classdef nmr.util.nucleusTable` | Nucleus constants for 10 nuclei: `gamma_rel`, `ppm_range`, `inferBf`, `isPpmInRange`. |
-| 57 | `log` | `classdef nmr.util.log` | Logging utility with static methods: `.info`, `.warn`, `.err`, `.debug`, `.print`, `.progress`. |
-| 58 | `printMeta` | `nmr.util.printMeta(nmrData)` | Print nmrData metadata summary to console: vendor, nucleus, BF, SW, Npts, solvent, processing state, SNR. 2D F1 parameters also shown. |
+| 59 | `calcAxes` | `nmrData = nmr.util.calcAxes(nmrData)` | Idempotently recalculate ppm/Hz axes from `bf`/`sw_hz`/`npts`/`ref_ppm`. 2D `_f1` axes also supported. |
+| 60 | `detectVendor` | `vendor = nmr.util.detectVendor(dataPath)` | Detect Bruker, Varian, JEOL, JCAMP-DX or nmrML from file or folder. |
+| 61 | `isVerified2D` | `tf = nmr.util.isVerified2D(nmrData)` | Check whether a 2D experiment is verified across all vendors. |
+| 62 | `nucleusTable` | `classdef nmr.util.nucleusTable` | Static methods: `get`, `isKnown`, `inferBf`, `isPpmInRange`, `list`; `get` returns fields including `gamma_rel`. |
+| 63 | `log` | `classdef nmr.util.log` | Logging utility with static methods: `.info`, `.warn`, `.err`, `.debug`, `.print`, `.progress`. |
+| 64 | `printMeta` | `nmr.util.printMeta(nmrData)` | Print vendor, nucleus, BF, SW, Npts, processing state, SNR, optional solvent and 2D F1 parameters. |
 
 ---
 
@@ -176,23 +180,25 @@ All visualization functions accept `'Parent'` (UIAxes-compatible, ADR-008) and `
 
 | # | Function | Signature | Description |
 |---|---|---|---|
-| 59 | `makeRunDir` | `runDir = nmr.pipeline.makeRunDir(...)` | Create a timestamped run directory under `result/runs/<ts>/`. |
-| 60 | `runReproduction` | `report = nmr.pipeline.runReproduction(...)` | Full-pipeline reproduction validation across 10 reference cases (Varian/Bruker/JEOL × 1H/13C/2D). |
+| 65 | `makeRunDir` | `runDir = nmr.pipeline.makeRunDir(...)` | Create a timestamped directory under `result/runs/` by default; `BaseDir` changes the base. Returns an existing same-name directory. |
+| 66 | `runReproduction` | `report = nmr.pipeline.runReproduction(...)` | Validate 1H and 13C for Varian, Bruker and JEOL, and COSY and HSQC for Bruker and JEOL. |
 
 ---
+
+`nmr.app` is an app-internal package and is excluded from the tables and total.
 
 ## Package Summary
 
 | Package | Count | Scope |
 |---|:---:|---|
-| `nmr.io` | 9 | File I/O: parsers (Bruker/Varian/JEOL/JCAMP-DX/nmrML) + exporters (JSON/JCAMP/nmrML) |
-| `nmr.processing` | 26 | Full processing pipeline: pre-FFT → FFT → phase → baseline → peaks → qNMR → DEPT |
+| `nmr.io` | 10 | File I/O: parsers (Bruker/Varian/JEOL/JCAMP-DX/nmrML) + exporters (JSON/JCAMP/nmrML) |
+| `nmr.processing` | 30 | Full processing pipeline: pre-FFT → FFT → phase → baseline → peaks → qNMR → DEPT |
 | `nmr.visualization` | 7 | 1D/2D plots, DOSY map, export |
 | `nmr.ml` | 5 | PCA, PLS-DA, feature extraction, table conversion |
 | `nmr.relax` | 6 | T1/T2 fitting, DOSY diffusion fitting |
-| `nmr.util` | 5 | Axes calculation, vendor detection, logging, nucleus constants |
+| `nmr.util` | 6 | Axes calculation, vendor detection, logging, nucleus constants |
 | `nmr.pipeline` | 2 | Run directory management, reproduction validation |
-| **Total** | **60** | |
+| **Total** | **66** | |
 
 ---
 

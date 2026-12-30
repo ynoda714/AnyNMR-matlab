@@ -7,7 +7,7 @@
 %                   (e.g. noesypr1d or zg experiment, 1H ~600 MHz).
 %
 % -- Set your data path here --------------------------------------------------
-dataPath = "D:\workspace\20260207_ML_MCP\20260329_AnyNMR_dev\data\external\Xu et al. 1D NMR raw data\1";   % <-- EDIT: top-level expno dir
+dataPath = "data/external/Xu et al. 1D NMR raw data/1";   % <-- EDIT: top-level expno dir
 % e.g.  dataPath = "C:/NMR/myexpt/1";
 % e.g.  dataPath = "/absolute/path/to/bruker/expno/1";
 % -----------------------------------------------------------------------------

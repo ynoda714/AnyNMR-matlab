@@ -15,11 +15,11 @@ function tf = isVerified2D(nmrData)
 %   - experiment type is not in the verified list
 %
 % Verified experiment types (compatibility_matrix.md, all-vendor ✅ rows):
-%   COSY family : cosy, cosyqf, gcosy, dqfcosy
+%   COSY family : cosy, cosyqf, gcosy
 %   HSQC family : hsqc, hsqcetgp, ghsqc, dept-hsqc
 %   HMBC family : hmbc, hmbcgplpndqf, ghmbc
 %
-% See also: docs/app_designer_spec.md, docs/compatibility_matrix.md
+% See also: docs/compatibility_matrix.md
 
     % --- Guard: must be 2D ---
     if ~isstruct(nmrData) || ~isfield(nmrData, 'raw') || ~isfield(nmrData.raw, 'dim')
@@ -46,9 +46,10 @@ function tf = isVerified2D(nmrData)
     expNorm = lower(strtrim(char(expRaw)));
 
     % --- Verified experiment type table ---
-    % Source: app_designer_spec.md (all-vendor ✅ rows in compatibility_matrix.md)
+    % A fixed list used by the app (Auto Phase enablement). DQF-COSY is not in it:
+    % it is not verified in docs/compatibility_matrix.md.
     verified = { ...
-        'cosy',       'cosyqf',  'gcosy',   'dqfcosy',   ...  % COSY family
+        'cosy',       'cosyqf',  'gcosy',                 ...  % COSY family
         'hsqc',       'hsqcetgp','ghsqc',   'dept-hsqc', ...  % HSQC family
         'hmbc',       'hmbcgplpndqf','ghmbc'              ...  % HMBC family
     };

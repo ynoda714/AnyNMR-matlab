@@ -36,6 +36,10 @@ function nmrData = estimateSNR(nmrData, varargin)
         error('nmr:processing:estimateSNR:notFT', ...
             'estimateSNR requires proc.isFT = true. Call doFFT first.');
     end
+    if isfield(nmrData.spec, 'ppm_f1') && size(nmrData.spec.data, 2) > 1
+        error('nmr:processing:estimateSNR:not1D', ...
+            'estimateSNR does not support 2-D spectra.');
+    end
 
     p = inputParser;
     addParameter(p, 'noiseFrac',   0.05, ...

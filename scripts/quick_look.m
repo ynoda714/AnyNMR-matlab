@@ -12,10 +12,10 @@
 %    Need to adjust parameters or save reproducible results?
 %      -> Open main_nmr.m          (Tier 2: grad students, Quick Settings)
 %    Need batch processing, ML analysis, or qNMR?
-%      -> Call nmr.* APIs directly  (Tier 3: see CLAUDE.md Build & Run)
+%      -> Call nmr.* APIs directly  (Tier 3: see docs/function_reference.md)
 %
 %  USAGE
-%    1) Set DATA_PATH below to your NMR folder path  ('' = dialog)
+%    1) Set DATA_PATH below to your NMR data path  ('' = dialog)
 %    2) Press F5 or Ctrl+Enter
 %
 %  PRESETS applied automatically:
@@ -37,9 +37,19 @@ addpath(genpath(fullfile(fileparts(mfilename('fullpath')), '..', 'src')));
 
 %% 1. Load
 if isempty(DATA_PATH)
-    DATA_PATH = uigetdir(pwd, 'Select NMR data folder (Bruker / Varian / JEOL)');
+    choice = questdlg('Select data source type:', 'Select NMR data', ...
+        'File (.jdf)', 'Folder (Bruker / Varian)', 'File (.jdf)');
+    DATA_PATH = 0;
+    if strcmp(choice, 'File (.jdf)')
+        [fileName, folderName] = uigetfile('*.jdf', 'Select JEOL data file');
+        if ~isequal(fileName, 0)
+            DATA_PATH = fullfile(folderName, fileName);
+        end
+    elseif strcmp(choice, 'Folder (Bruker / Varian)')
+        DATA_PATH = uigetdir(pwd, 'Select NMR data folder (Bruker / Varian)');
+    end
     if isequal(DATA_PATH, 0)
-        error('quick_look:noPath', 'No folder selected. Please set DATA_PATH at the top of this file.');
+        error('quick_look:noPath', 'No data selected. Please set DATA_PATH at the top of this file.');
     end
 end
 

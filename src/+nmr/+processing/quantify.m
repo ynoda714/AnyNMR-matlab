@@ -41,7 +41,7 @@ function nmrData = quantify(nmrData, reference, targets, varargin)
 %   'k_coverage'     (double, default 2)    - coverage factor for expanded uncertainty
 %                                             k=2 -> approximately 95% confidence level
 %
-% Quantification equation (ICH Q2 internal standard method):
+% Quantification equation (internal standard method):
 %   P_x = (I_x / I_std) x (N_std / N_x) x (M_x / M_std) x (m_std / m_x) x P_std
 %   where I = integral, N = num protons, M = molecular weight, m = mass, P = purity
 %

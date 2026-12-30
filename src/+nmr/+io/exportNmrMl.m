@@ -75,8 +75,8 @@ function exportNmrMl(nmrData, filePath)
 
     b64str = matlab.net.base64encode(rawBytes);
 
-    %% ── Nucleus accession ────────────────────────────────────────────────────
-    nucAccession = nucleusToAccession(nuc);
+    %% ── Nucleus term ─────────────────────────────────────────────────────────
+    [nucAccession, nucName] = nucleusToTerm(nuc);
 
     %% ── Build title ──────────────────────────────────────────────────────────
     if isfield(nmrData, 'info') && isfield(nmrData.info, 'sample_id') && ~isempty(nmrData.info.sample_id)
@@ -97,10 +97,20 @@ function exportNmrMl(nmrData, filePath)
     fprintf(fh, '<?xml version="1.0" encoding="UTF-8"?>\n');
     fprintf(fh, '<nmrML xmlns="http://nmrml.org/schema" version="1.0.0">\n');
 
+    % Vocabularies used below
+    fprintf(fh, '  <cvList>\n');
+    fprintf(fh, ['    <cv id="NMRCV" fullName="Nuclear Magnetic Resonance CV" ' ...
+        'version="1.1.0" URI="http://nmrml.org/cv/v1.1.0/nmrCV.owl"/>\n']);
+    fprintf(fh, ['    <cv id="CHEBI" fullName="Chemical Entities of Biological Interest Ontology" ' ...
+        'URI="http://purl.obolibrary.org/obo/"/>\n']);
+    fprintf(fh, '  </cvList>\n');
+
     % Contact / metadata
     fprintf(fh, '  <fileDescription>\n');
     fprintf(fh, '    <fileContent>\n');
-    fprintf(fh, '      <cvParam accession="NMR:1000001" name="%s"/>\n', titleStr);
+    fprintf(fh, ['      <cvParam cvRef="NMRCV" accession="NMR:1400165" ' ...
+        'name="1D NMR acquisition parameter set"/>\n']);
+    fprintf(fh, '      <userParam name="AnyNMR:title" value="%s"/>\n', titleStr);
     fprintf(fh, '    </fileContent>\n');
     fprintf(fh, '  </fileDescription>\n');
 
@@ -111,9 +121,25 @@ function exportNmrMl(nmrData, filePath)
     fprintf(fh, '          numberOfDataPoints="%d"\n', npts);
     fprintf(fh, '          byteFormat="Complex128"\n');
     fprintf(fh, '          byteOrderBig="false">\n');
-    fprintf(fh, '        <acquisitionNucleus name="%s" accession="%s"/>\n', nuc, nucAccession);
+    fprintf(fh, '        <acquisitionNucleus cvRef="CHEBI" accession="%s" name="%s"/>\n', ...
+        nucAccession, escapeXml(nucName));
     fprintf(fh, '        <effectiveExcitationField value="%.8f" unitName="megahertz" unitAccession="UO:0000325"/>\n', bf);
     fprintf(fh, '        <sweepWidth value="%.8f" unitName="hertz" unitAccession="UO:0000106"/>\n', sw_hz);
+    % AnyNMR values with no standard element (ADR-029 rev.2)
+    writeUserParam(fh, 'ref_ppm', nmrData.params.ref_ppm);
+    if isfield(nmrData.params, 'grpdly')
+        writeUserParam(fh, 'grpdly', nmrData.params.grpdly);
+    end
+    if isSpecMode
+        % The axis itself, so that a cropped range is read back as it was
+        writeUserParam(fh, 'ppm_first', nmrData.spec.ppm(1));
+        writeUserParam(fh, 'ppm_last',  nmrData.spec.ppm(end));
+    end
+    for flag = {'grpdly_corrected', 'first_point_corr_skip'}
+        if isfield(nmrData.proc, flag{1})
+            writeUserParam(fh, flag{1}, nmrData.proc.(flag{1}));
+        end
+    end
     fprintf(fh, '      </acquisitionParameterSet>\n');
 
     % Data block
@@ -145,24 +171,33 @@ end
 
 %% ── Local helpers ────────────────────────────────────────────────────────────
 
-function acc = nucleusToAccession(nuc)
-%nucleusToAccession  Map nucleus string to nmrCV accession.
-    accMap = { ...
-        '1H',   'NMR:1000710'; ...
-        '13C',  'NMR:1000711'; ...
-        '15N',  'NMR:1000712'; ...
-        '19F',  'NMR:1000713'; ...
-        '31P',  'NMR:1000714'; ...
-        '2H',   'NMR:1000715'; ...
-        '29Si', 'NMR:1000716'; ...
-        '11B',  'NMR:1000717'  ...
+function writeUserParam(fh, name, value)
+%writeUserParam  Write one AnyNMR value as a userParam element.
+    fprintf(fh, '        <userParam name="AnyNMR:%s" value="%.15g"/>\n', name, value);
+end
+
+function [acc, name] = nucleusToTerm(nuc)
+%nucleusToTerm  ChEBI term of a nucleus (ADR-029 rev.3).
+% 1H uses the term of the official nmrML examples (hydrogen atom).
+    terms = { ...
+        '1H',   'CHEBI_49637', 'hydrogen atom'; ...
+        '2H',   'CHEBI_29237', 'deuterium atom'; ...
+        '11B',  'CHEBI_52451', 'boron-11 atom'; ...
+        '13C',  'CHEBI_36928', 'carbon-13 atom'; ...
+        '15N',  'CHEBI_36934', 'nitrogen-15 atom'; ...
+        '19F',  'CHEBI_36940', 'fluorine-19 atom'; ...
+        '29Si', 'CHEBI_37974', 'silicon-29 atom'; ...
+        '31P',  'CHEBI_37971', 'phosphorus-31 atom' ...
     };
-    idx = strcmp(accMap(:,1), nuc);
+    idx = strcmp(terms(:,1), nuc);
     if any(idx)
-        acc = accMap{idx, 2};
+        acc  = terms{idx, 2};
+        name = terms{idx, 3};
     else
-        acc = 'NMR:1000710';   % default fallback to 1H
-        nmr.util.log.warn('exportNmrMl: unknown nucleus "%s", using 1H accession', nuc);
+        % No term known: leave the accession empty and keep the nucleus as name
+        acc  = '';
+        name = nuc;
+        nmr.util.log.warn('exportNmrMl: no ChEBI term for nucleus "%s"', nuc);
     end
 end
 

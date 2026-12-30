@@ -4,7 +4,7 @@
     % Usage:
     %   nmr.util.log.info('Processing %d points', npts);
     %   nmr.util.log.warn('Missing parameter: %s', name);
-    %   nmr.util.log.error('File not found: %s', path);
+    %   nmr.util.log.err('File not found: %s', path);
     %   nmr.util.log.progress(i, n, 'items');
     %
     % See also: nmr.util.printMeta

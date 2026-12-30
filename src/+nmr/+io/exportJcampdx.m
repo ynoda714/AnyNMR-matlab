@@ -56,14 +56,9 @@ function exportJcampdx(nmrData, filePath)
         dataType = 'NMR SPECTRUM';
         npts     = numel(yData);
 
-        % X axis in Hz (descending ppm → ascending Hz is handled by the axis)
-        if isfield(nmrData.spec, 'hz') && ~isempty(nmrData.spec.hz)
-            xData  = nmrData.spec.hz(:);
-        else
-            % Reconstruct Hz axis
-            ppmVec = nmrData.spec.ppm(:);
-            xData  = ppmVec * bf;
-        end
+        % X axis in Hz from the ppm reference (X / bf is the ppm value).
+        % spec.hz is measured from the carrier, so it is not used here.
+        xData  = nmrData.spec.ppm(:) * bf;
         xUnits = 'HZ';
     else
         % FID mode
@@ -124,6 +119,17 @@ function exportJcampdx(nmrData, filePath)
     fprintf(fh, '##LASTX= %.14g\n', lastX);
     fprintf(fh, '##XFACTOR= 1.0\n');
     fprintf(fh, '##YFACTOR= 1.0\n');
+
+    % AnyNMR values with no standard label (ADR-029 rev.2)
+    fprintf(fh, '##$ANYNMR_REF_PPM= %.15g\n', nmrData.params.ref_ppm);
+    if isfield(nmrData.params, 'grpdly')
+        fprintf(fh, '##$ANYNMR_GRPDLY= %.15g\n', nmrData.params.grpdly);
+    end
+    for flag = {'grpdly_corrected', 'first_point_corr_skip'}
+        if isfield(nmrData.proc, flag{1})
+            fprintf(fh, '##$ANYNMR_%s= %d\n', upper(flag{1}), nmrData.proc.(flag{1}));
+        end
+    end
 
     % Data block (AFFN: X Y1 Y2 ... per line, 5 values per row for readability)
     if isSpecMode

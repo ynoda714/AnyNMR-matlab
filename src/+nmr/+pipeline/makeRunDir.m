@@ -12,9 +12,10 @@ function runDir = makeRunDir(varargin)
 %     Override default base directory (default: result/runs/).
 %
 % Output:
-%   runDir - Absolute path to the newly created directory.
+%   runDir - Path of the newly created directory (absolute unless a relative
+%            BaseDir is given).
 %
-% CLAUDE.md rule: every execution creates exactly one new folder under
+% Every execution creates exactly one new folder under
 %   result/runs/<YYYYMMDD_HHMMSS>/  and all artifacts are stored there.
 %
 % See also: nmr.pipeline.runReproduction

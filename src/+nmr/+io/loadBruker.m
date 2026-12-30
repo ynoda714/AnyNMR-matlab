@@ -9,7 +9,7 @@
 %              (typically the numbered experiment directory, e.g., .../1/)
 %
 % Output:
-%   nmrData - Standard nmrData structure (see docs/nmr_data_spec.md)
+%   nmrData - Standard nmrData structure (see docs/function_reference.md)
 %
 % The GRPDLY digital filter correction is applied inside this parser so
 % that raw.fid contains a clean FID ready for FFT (ADR-002).
@@ -65,6 +65,7 @@ function nmrData = load1D(dataPath, acqusFile, fidFile)
 
     % --- Parse acqus ---
     params = parseAcqus(acqusFile);
+    requireParameters(params, {'BF1', 'SW_h', 'TD', 'NUC1'}, acqusFile);
     nmr.util.log.debug('acqus parsed: BF1=%.6f MHz, SW_h=%.2f Hz, TD=%d, GRPDLY=%.4f', ...
         params.BF1, params.SW_h, params.TD, params.GRPDLY);
 
@@ -147,6 +148,14 @@ function nmrData = load2D(dataPath, acqusFile, acqu2sFile, serFile)
     % --- Parse F2 (acqus) and F1 (acqu2s) ---
     paramsF2 = parseAcqus(acqusFile);
     paramsF1 = parseAcqus(acqu2sFile);
+    requireParameters(paramsF2, {'BF1', 'SW_h', 'TD', 'NUC1'}, acqusFile);
+    requireParameters(paramsF1, {'BF1', 'SW_h', 'TD', 'NUC1'}, acqu2sFile);
+
+    % FnTYPE 2 = non-uniform sampling. There is no reconstruction, so stop.
+    if getfield_safe(paramsF2, 'FnTYPE', 0) == 2
+        error('nmr:io:loadBruker:unsupportedNus', ...
+            'Non-uniformly sampled (NUS) 2D data are not supported: %s', dataPath);
+    end
 
     nF2 = paramsF2.TD / 2;   % complex points in F2
     nF1 = paramsF1.TD;        % number of t1 increments
@@ -252,6 +261,17 @@ function nmrData = load2D(dataPath, acqusFile, acqu2sFile, serFile)
 end
 
 %% ====================================================================
+%  requireParameters - Stop with the name of a missing parameter
+%  ====================================================================
+function requireParameters(params, names, file)
+    missing = names(~isfield(params, names));
+    if ~isempty(missing)
+        error('nmr:io:loadBruker:missingParameter', ...
+            'Required parameter %s is missing in: %s', strjoin(missing, ', '), file);
+    end
+end
+
+%% ====================================================================
 %  parseAcqus - Parse Bruker acqus parameter file
 %  ====================================================================
 function params = parseAcqus(filepath)
@@ -310,7 +330,11 @@ function params = parseAcqus(filepath)
     if ~isfield(params, 'DTYPA')
         % P10: DTYPA absent in some TopSpin 4.x acqus files.
         % Float64 instruments may omit this field; warn so operators can investigate.
-        nmr.util.log.warn('acqus: DTYPA not found; defaulting to int32 (DTYPA=0). Float64 instruments may produce garbled FID.');
+        % DTYPA describes the data file, so only acqus is expected to have it.
+        [~, fileName, ext] = fileparts(filepath);
+        if strcmpi([char(fileName) char(ext)], 'acqus')
+            nmr.util.log.warn('acqus: DTYPA not found; defaulting to int32 (DTYPA=0). Float64 instruments may produce garbled FID.');
+        end
         params.DTYPA = 0;   % default int32
     end
     if ~isfield(params, 'BYTORDA')

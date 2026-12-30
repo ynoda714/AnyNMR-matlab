@@ -1,3 +1,5 @@
+[← README](README.md)
+
 # Third-Party Notices
 
 This software implements algorithms described in the following published academic papers
@@ -71,9 +73,10 @@ references only.
 
 ---
 
-### Signal-to-Noise Ratio Definition
+### Signal-to-Noise Ratio Background
 
-- **Used in**: SNR estimation throughout `src/+nmr/+processing/`
+- **Used in**: Background for SNR estimation in `src/+nmr/+processing/`. AnyNMR does not claim
+  conformity with this standard.
 - **Reference**: ASTM International. (1990).  
   *ASTM E386-90: Standard Practice for Data Presentation Relating to High-Resolution Nuclear
   Magnetic Resonance (NMR) Spectroscopy*.  
@@ -81,28 +84,24 @@ references only.
 
 ---
 
----
-
 ### DOSY Reference Algorithm — das_dosy_mn.m / linear_dosy_mn.m
 
-- **Located in**: `tools/reference/das_dosy_mn.m`, `tools/reference/linear_dosy_mn.m`
+- **Files**: `das_dosy_mn.m`, `linear_dosy_mn.m` (not distributed with this repository)
 - **License**: Creative Commons Attribution 4.0 International (CC BY 4.0)
 - **Source**: Zenodo record 12170718
   https://doi.org/10.5281/zenodo.12170718
 - **Authors**: Snyder, D. A. et al. (William Paterson University)
 - **Title**: "Application of CoLD-CoP to Detecting Competitively and Cooperatively Binding
   Ligands — MATLAB scripts for DOSY processing"
-- **Used in**: Placed in `tools/reference/` as algorithm reference only.
+- **Used in**: Algorithm reference only.
   AnyNMR's `fitDOSY.m` / `nmrData.dosy` implementation is an independent reimplementation
-  that conforms to the `nmrData` specification (ADR-030).
-  Any code inspired by these scripts is annotated with
-  `% cf. Snyder et al., doi:10.5281/zenodo.12170718`.
+  that conforms to the `nmrData` specification.
 
 ---
 
 ### DOSY Reference Dataset — Zenodo 16756131
 
-- **Located in**: `data/external/23/` (registered as `DOSY_B002`)
+- **Data files**: not distributed with this repository
 - **License**: Creative Commons Attribution 4.0 International (CC BY 4.0)
 - **Source**: Zenodo record 16756131
   https://doi.org/10.5281/zenodo.16756131
@@ -115,8 +114,7 @@ references only.
 
 ### DOSY Reference Dataset — Zenodo 12170718 (CoLD-CoP raw data)
 
-- **Located in**: `data/external/CompetitiveCooperative_CoLD_CoP_for_archiving/`
-  (registered as `DOSY_B003` – `DOSY_B008`)
+- **Data files**: not distributed with this repository
 - **License**: Creative Commons Attribution 4.0 International (CC BY 4.0)
 - **Source**: Zenodo record 12170718
   https://doi.org/10.5281/zenodo.12170718
@@ -124,8 +122,7 @@ references only.
 - **Title**: "Application of CoLD-CoP to Detecting Competitively and Cooperatively Binding
   Ligands — Bruker DOSY raw data (Lysozyme/NAG and Tyrosinase/HCCA systems)"
 - **Used in**: Smoke / regression testing of `loadBruker.m` DOSY mode.
-  Subsets with actual raw FID/SER are marked `pass`; NMRPipe-only subsets are `skip`.
 
 ---
 
-*This file was last updated: 2026-04-04*
+*This file was last updated: 2026-12-29*

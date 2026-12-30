@@ -7,7 +7,7 @@
 % Usage:
 %   nmrData = nmr.util.calcAxes(nmrData);
 %
-% Axes formulae (see docs/nmr_data_spec.md sec.3):
+% Axes formulae:
 %   hz  = linspace(sw_hz/2, -sw_hz/2, npts)
 %   ppm = hz / bf + ref_ppm
 %

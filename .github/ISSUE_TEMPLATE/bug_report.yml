@@ -14,7 +14,7 @@ body:
     attributes:
       label: MATLAB Version
       description: Output of `version` in the MATLAB Command Window
-      placeholder: "e.g., R2025b (25.2.0.0)"
+      placeholder: "e.g., R2026b (26.2.0.0)"
     validations:
       required: true
 

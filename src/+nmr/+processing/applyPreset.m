@@ -145,8 +145,13 @@ function nmrData = applyPreset(nmrData, presetName, varargin)
     % --- Step 4: Phase correction (1D only) ---
     if ~is2D
         if ~skipPhase
-            nmrData = nmr.processing.autoPhase(nmrData, ...
-                'method', phMethod, 'nStart', nStart, 'penalty', penalty);
+            % Pass only settings that differ from the defaults, so that
+            % autoPhase can choose its method for the data (ADR-035).
+            phArgs = {};
+            if ~(strcmp(phMethod, 'deriv') && nStart == 1 && penalty == 1)
+                phArgs = {'method', phMethod, 'nStart', nStart, 'penalty', penalty};
+            end
+            nmrData = nmr.processing.autoPhase(nmrData, phArgs{:});
         else
             nmr.util.log.info('applyPreset: phase correction skipped (proc.isPhased=true)');
         end

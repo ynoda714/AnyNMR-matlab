@@ -1,5 +1,7 @@
 %% AnyNMR — main_nmr.m
 %  Single entry point for NMR data processing pipeline.
+%  2D data: window, zero fill, 2D FFT, contour plot and export only
+%  (phase, baseline and peak picking are 1D steps and are skipped).
 %  Run each section with Ctrl+Enter (Run Section) in MATLAB Editor.
 %
 %  TARGET AUDIENCE : Graduate students and researchers (Tier 2)
@@ -7,10 +9,9 @@
 %  3-TIER OVERVIEW
 %    Tier 1 (first-time)  : scripts/quick_look.m  — one path change, press F5
 %    Tier 2 (this file)   : main_nmr.m            — Quick Settings, per-section run, artifacts saved
-%    Tier 3 (advanced)    : nmr.* APIs directly   — batch / ML / custom (see CLAUDE.md)
+%    Tier 3 (advanced)    : nmr.* APIs directly   — batch / ML / custom
 %
-%  See PLAN.md for current milestone status.
-%  See docs/nmr_data_spec.md for nmrData structure specification.
+%  See docs/function_reference.md for the API and the nmrData structure.
 
 %% Section 1: Setup
 addpath(genpath('src'));
@@ -23,7 +24,7 @@ NMR_DATA_PATH         = '';        % data folder path; '' = use dialog
 NMR_WINDOW            = 'em';      % 'em' | 'gm' | 'sine' | 'matched' | 'none'
 NMR_LINE_BROAD        = 0.3;       % line broadening (Hz) for em / gm
 NMR_AUTO_PHASE        = true;      % automatic phase correction after FFT
-NMR_INTERACTIVE_PHASE = false;     % true = open slider UI after autoPhase (R2025a+)
+NMR_INTERACTIVE_PHASE = false;     % true = open slider UI after autoPhase
 NMR_BASELINE          = 'none';    % 'none' | 'snip' | 'als' | 'poly'
 NMR_PEAK_PICKING      = true;      % detect peaks (enables peak table in summary)
 NMR_SHOW_FID          = true;      % true = show FID time-domain plot in Section 4
@@ -49,12 +50,22 @@ nmr.util.log.info('Config: eval_mode=%s, vendor=%s', cfg.runtime.eval_mode, cfg.
 %% Section 2: Load Data
 dataPath = cfg.input.data_path;
 if isempty(dataPath)
-    % No path in config — open a folder picker dialog.
+    % No path in config — ask for a JEOL file or a Bruker/Varian folder.
     % To skip the dialog, set input.data_path in config/settings.json
     % or export NMR_INPUT_DATA_PATH=<path> before launching MATLAB.
-    dataPath = uigetdir(pwd, 'Select NMR data folder (Bruker/Varian/JEOL)');
+    choice = questdlg('Select data source type:', 'Select NMR data', ...
+        'File (.jdf)', 'Folder (Bruker / Varian)', 'File (.jdf)');
+    dataPath = 0;
+    if strcmp(choice, 'File (.jdf)')
+        [fileName, folderName] = uigetfile('*.jdf', 'Select JEOL data file');
+        if ~isequal(fileName, 0)
+            dataPath = fullfile(folderName, fileName);
+        end
+    elseif strcmp(choice, 'Folder (Bruker / Varian)')
+        dataPath = uigetdir(pwd, 'Select NMR data folder (Bruker / Varian)');
+    end
     if isequal(dataPath, 0)
-        error('nmr:main:noDataPath', 'No data folder selected.');
+        error('nmr:main:noDataPath', 'No data selected.');
     end
 end
 
@@ -79,6 +90,7 @@ nmr.util.printMeta(nmrData);
 
 %% Section 3: Processing
 nmr.util.log.info('--- Processing pipeline ---');
+is2D = nmrData.raw.dim == 2;
 
 % 3a. Window function (apodization)
 winType = '';
@@ -165,7 +177,6 @@ if ~isempty(winType) && ~strcmpi(winType, 'none')
                         't2star', cfg.processing.matched_t2star, ...
                         'lbCandidates', mCandidates, ...
                         'zeroFillFactor', cfg.processing.zero_fill_factor, ...
-                        'firstPointCorr', true, ...
                         'autoPhase', cfg.processing.auto_phase, ...
                         'noiseFrac', mNoiseFrac, ...
                         'objective', mObjective, ...
@@ -199,21 +210,25 @@ if isfield(cfg.processing, 'zero_fill_factor') && cfg.processing.zero_fill_facto
 end
 
 % 3c. FFT
-nmrData = nmr.processing.doFFT(nmrData);
+if is2D
+    nmrData = nmr.processing.doFFT2D(nmrData);
+else
+    nmrData = nmr.processing.doFFT(nmrData);
+end
 
 % 3d. Phase correction
-if isfield(cfg.processing, 'auto_phase') && cfg.processing.auto_phase
+if ~is2D && isfield(cfg.processing, 'auto_phase') && cfg.processing.auto_phase
     nmrData = nmr.processing.autoPhase(nmrData);
 end
 
-% 3d-i. Interactive phase (R2025a+; opens slider UI)
-if isfield(cfg.processing, 'interactive_phase') && cfg.processing.interactive_phase
+% 3d-i. Interactive phase (opens slider UI)
+if ~is2D && isfield(cfg.processing, 'interactive_phase') && cfg.processing.interactive_phase
     nmrData = nmr.processing.interactivePhase(nmrData);
 end
 
 % 3e. Baseline correction
 % Quick Settings value (NMR_BASELINE) has already been written to cfg.processing.baseline_correction.
-if isfield(cfg.processing, 'baseline_correction') && ~strcmpi(cfg.processing.baseline_correction, 'none')
+if ~is2D && isfield(cfg.processing, 'baseline_correction') && ~strcmpi(cfg.processing.baseline_correction, 'none')
     bcMethod = cfg.processing.baseline_correction;  % 'poly' | 'als' | 'snip'
     switch lower(bcMethod)
         case 'als'
@@ -241,13 +256,13 @@ if isfield(cfg.processing, 'baseline_correction') && ~strcmpi(cfg.processing.bas
 end
 
 % 3f. Peak picking
-if isfield(cfg.processing, 'peak_picking') && cfg.processing.peak_picking
+if ~is2D && isfield(cfg.processing, 'peak_picking') && cfg.processing.peak_picking
     nmrData = nmr.processing.pickPeaks(nmrData);
 end
 
 % 3g. Peak fitting (Lorentzian / pseudo-Voigt)
 %     Requires: peak_picking = true already run above, Curve Fitting Toolbox
-if isfield(cfg.processing, 'peak_fitting') && cfg.processing.peak_fitting
+if ~is2D && isfield(cfg.processing, 'peak_fitting') && cfg.processing.peak_fitting
     fitModel = 'lorentzian';
     if isfield(cfg.processing, 'peak_fitting_model')
         fitModel = cfg.processing.peak_fitting_model;
@@ -315,7 +330,7 @@ if isfield(nmrData, 'peaks') && isfield(nmrData.peaks, 'ppm') && ~isempty(nmrDat
     end
 end
 
-% 4e. Phase quality diagnostic (FUE-4)
+% 4e. Phase quality diagnostic
 if isfield(nmrData.proc, 'phase_quality')
     pq = nmrData.proc.phase_quality;
     negRatio = 0;
@@ -332,7 +347,7 @@ if isfield(nmrData.proc, 'phase_quality')
     end
 end
 
-% 4f. S/N and peak count diagnostics (FUE-6)
+% 4f. S/N and peak count diagnostics
 if isfield(nmrData.proc, 'snr') && isnumeric(nmrData.proc.snr) && isfinite(nmrData.proc.snr)
     if nmrData.proc.snr < 10
         nmr.util.log.print('------------------------------------------------');
@@ -341,7 +356,7 @@ if isfield(nmrData.proc, 'snr') && isnumeric(nmrData.proc.snr) && isfinite(nmrDa
         nmr.util.log.print('  Consider: more scans, longer acquisition time, or different solvent.');
     end
 end
-if NMR_PEAK_PICKING
+if NMR_PEAK_PICKING && ~is2D
     if ~(isfield(nmrData, 'peaks') && isfield(nmrData.peaks, 'ppm') && ~isempty(nmrData.peaks.ppm))
         nmr.util.log.print('------------------------------------------------');
         nmr.util.log.print('  *** No peaks detected ***');
@@ -351,15 +366,17 @@ if NMR_PEAK_PICKING
 end
 
 nmr.util.log.print('================================================');
-if ~NMR_PEAK_PICKING
-    nmr.util.log.print('  Tip: set NMR_PEAK_PICKING = true in Section 1 to see peak table.');
+if ~is2D
+    if ~NMR_PEAK_PICKING
+        nmr.util.log.print('  Tip: set NMR_PEAK_PICKING = true in Section 1 to see peak table.');
+    end
+    nmr.util.log.print('  Useful commands (copy one line at a time into Command Window):');
+    nmr.util.log.print('  >> nmrData = nmr.processing.interactivePhase(nmrData);');
+    nmr.util.log.print('  >> nmrData = nmr.processing.integrate(nmrData, [7.2 7.6; 3.3 3.5]);');
+    nmr.util.log.print('  >> nmrData = nmr.processing.correctBaseline(nmrData, ''method'', ''snip'');');
+    nmr.util.log.print('  >> nmr.visualization.plotSpectrum1D(nmrData, ''XLim'', [0 10]);');
+    nmr.util.log.print('================================================');
 end
-nmr.util.log.print('  Useful commands (copy one line at a time into Command Window):');
-nmr.util.log.print('  >> nmrData = nmr.processing.interactivePhase(nmrData);');
-nmr.util.log.print('  >> nmrData = nmr.processing.integrate(nmrData, [7.2 7.6; 3.3 3.5]);');
-nmr.util.log.print('  >> nmrData = nmr.processing.correctBaseline(nmrData, ''method'', ''snip'');');
-nmr.util.log.print('  >> nmr.visualization.plotSpectrum1D(nmrData, ''XLim'', [0 10]);');
-nmr.util.log.print('================================================');
 nmr.util.log.print('');
 
 %% Section 5: Export

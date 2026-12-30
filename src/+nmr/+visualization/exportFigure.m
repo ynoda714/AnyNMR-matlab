@@ -20,9 +20,9 @@
 %              contour 0.5pt / projection 1.0pt / axes 1.5pt / grid off
 %              on all axes in the figure before export. Default 'default'.
 %
-% For CSV format: exports columns [ppm, intensity] from the first line
-% object found in the axes. When figOrAx is a figure, the first axes
-% with lines is used.
+% For CSV format: exports every line object of one axes as columns
+% [ppm, intensity_1, intensity_2, ...]; ppm is taken from the first line
+% drawn. When figOrAx is a figure, the first axes with lines is used.
 %
 % Returns:
 %   outPath - actual file path written (with correct extension appended if needed)

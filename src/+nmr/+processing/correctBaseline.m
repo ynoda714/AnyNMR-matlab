@@ -51,6 +51,10 @@
         error('nmr:processing:correctBaseline:notFT', ...
             'correctBaseline requires proc.isFT = true. Call doFFT first.');
     end
+    if isfield(nmrData.spec, 'ppm_f1') && size(nmrData.spec.data, 2) > 1
+        error('nmr:processing:correctBaseline:not1D', ...
+            'correctBaseline does not support 2-D spectra.');
+    end
 
     p = inputParser;
     % NOTE: validation allows 'auto' — resolved to concrete method below
@@ -306,7 +310,7 @@ function z = computeSNIP_(y, niter)
 % Boundary: padded with the edge value of the current vector.
     N = numel(y);
     v = y(:);
-    for m = 1:niter
+    for m = 1:min(niter, N)   % a window wider than the spectrum adds nothing
         v_lo = [v(1)*ones(m, 1); v(1:N-m)];   % right-shift by m (left-boundary pad)
         v_hi = [v(m+1:N);        v(N)*ones(m, 1)];  % left-shift  by m (right-boundary pad)
         v    = min(v, (v_lo + v_hi) * 0.5);

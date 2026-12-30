@@ -122,8 +122,10 @@ classdef TestExportNmrMl < matlab.unittest.TestCase
             out = fullfile(testCase.TempDir, 'test.nmrML');
             nmr.io.exportNmrMl(d, out);
             txt = fileread(out);
-            testCase.verifySubstring(txt, 'acquisitionNucleus name="1H"');
-            testCase.verifySubstring(txt, 'NMR:1000710');
+            testCase.verifySubstring(txt, ...
+                '<acquisitionNucleus cvRef="CHEBI" accession="CHEBI_49637" name="hydrogen atom"/>');
+            testCase.verifySubstring(txt, '<cv id="CHEBI"');
+            testCase.verifyFalse(contains(txt, 'NMR:100071'));
         end
 
     end
@@ -152,8 +154,8 @@ classdef TestExportNmrMl < matlab.unittest.TestCase
             out = fullfile(testCase.TempDir, 'spec.nmrML');
             nmr.io.exportNmrMl(d, out);
             txt = fileread(out);
-            testCase.verifySubstring(txt, 'name="13C"');
-            testCase.verifySubstring(txt, 'NMR:1000711');
+            testCase.verifySubstring(txt, 'name="carbon-13 atom"');
+            testCase.verifySubstring(txt, 'accession="CHEBI_36928"');
         end
 
     end
@@ -192,6 +194,89 @@ classdef TestExportNmrMl < matlab.unittest.TestCase
             testCase.verifyEqual(d2.params.npts, numel(d.spec.data));
         end
 
+    end
+
+    %% ── Nucleus, axis and group delay (ADR-029 rev.3) ───────────────────────
+
+    methods (Test)
+
+        function testRoundTrip_everyNucleus(testCase)
+            % A nucleus without a ChEBI term keeps its name
+            for nucleus = ["1H" "2H" "11B" "13C" "15N" "19F" "29Si" "31P" "7Li"]
+                d = testCase.makeFidNmrData();
+                d.params.nucleus = char(nucleus);
+                out = fullfile(testCase.TempDir, 'nuc.nmrML');
+                nmr.io.exportNmrMl(d, out);
+                d2 = nmr.io.loadNmrMl(out);
+                testCase.verifyEqual(d2.params.nucleus, char(nucleus));
+            end
+        end
+
+        function testLoad_nucleusFromAccession(testCase)
+            % Official examples name the ChEBI term, not the nucleus; files of
+            % earlier AnyNMR versions have an nmrCV number and the nucleus name
+            cases = { ...
+                'cvRef="CHEBI" accession="CHEBI_49637" name="hydrogen atom"', '1H'; ...
+                'cvRef="CHEBI" accession="CHEBI:29236" name="protium atom"',  '1H'; ...
+                'cvRef="CHEBI" accession="CHEBI_36928" name="carbon-13 atom"', '13C'; ...
+                'name="13C" accession="NMR:1000711"',                          '13C'};
+            for k = 1:size(cases, 1)
+                out = testCase.exportWithNucleus(cases{k, 1});
+                d = nmr.io.loadNmrMl(out);
+                testCase.verifyEqual(d.params.nucleus, cases{k, 2}, cases{k, 1});
+            end
+        end
+
+        function testRoundTrip_croppedSpectrumKeepsItsAxis(testCase)
+            d = testCase.makeSpecNmrData();
+            d.params.ref_ppm = 1.5;
+            d.spec.ppm = d.spec.ppm(11:30) + 1.5;
+            d.spec.hz = (d.spec.ppm - 1.5) * d.params.bf;
+            d.spec.data = d.spec.data(11:30);
+            out = fullfile(testCase.TempDir, 'crop.nmrML');
+            nmr.io.exportNmrMl(d, out);
+            d2 = nmr.io.loadNmrMl(out);
+            testCase.verifyEqual(d2.spec.ppm, d.spec.ppm, 'AbsTol', 1e-9);
+            testCase.verifyEqual(d2.spec.hz, d.spec.hz, 'AbsTol', 1e-6);
+        end
+
+        function testLoad_uncorrectedGroupDelayWarns(testCase)
+            d = testCase.makeFidNmrData();
+            out = fullfile(testCase.TempDir, 'gd.nmrML');
+            nmr.io.exportNmrMl(d, out);
+            txt = strrep(fileread(out), 'byteOrderBig="false"', ...
+                'byteOrderBig="false" groupDelay="67.98"');
+            testCase.writeText(out, txt);
+            testCase.verifyWarning(@() nmr.io.loadNmrMl(out), ...
+                'nmr:io:loadNmrMl:groupDelayNotCorrected');
+        end
+
+        function testLoad_correctedGroupDelayDoesNotWarn(testCase)
+            d = testCase.makeFidNmrData();
+            d.params.grpdly = 67.98;
+            d.proc.grpdly_corrected = true;
+            out = fullfile(testCase.TempDir, 'gd.nmrML');
+            nmr.io.exportNmrMl(d, out);
+            testCase.verifyWarningFree(@() nmr.io.loadNmrMl(out));
+        end
+
+    end
+
+    methods (Access = private)
+        function out = exportWithNucleus(testCase, attributes)
+            d = testCase.makeFidNmrData();
+            out = fullfile(testCase.TempDir, 'acc.nmrML');
+            nmr.io.exportNmrMl(d, out);
+            txt = regexprep(fileread(out), '<acquisitionNucleus [^>]*/>', ...
+                ['<acquisitionNucleus ' attributes '/>']);
+            testCase.writeText(out, txt);
+        end
+
+        function writeText(~, path, txt)
+            f = fopen(path, 'w', 'n', 'UTF-8');
+            fwrite(f, unicode2native(txt, 'UTF-8'), 'uint8');
+            fclose(f);
+        end
     end
 
     %% ── Error conditions ────────────────────────────────────────────────────

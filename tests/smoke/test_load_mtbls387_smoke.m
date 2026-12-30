@@ -29,4 +29,7 @@ for i = 1:numel(fid_dirs)
 end
 
 fprintf('\n=== MTBLS387 smoke test: PASS=%d FAIL=%d ===\n', pass, fail);
+if fail > 0
+    error('test:failed', 'MTBLS387 smoke test: %d test(s) failed', fail);
+end
 end

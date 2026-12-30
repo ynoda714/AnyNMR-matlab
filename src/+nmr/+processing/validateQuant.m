@@ -11,7 +11,7 @@
 %   'Integrals' ([nxM double])        - n repetitions x M regions integral matrix for RSD check.
 %   'temp'      (double, unit: K)     - Measurement temperature. Auto-fetched from params.
 %
-% Validation criteria (ICH Q2):
+% Validation criteria (this tool's guideline values):
 %   Status    | Condition                        | Meaning
 %   safe      | d1 >= 7*T1  and  S/N >= 200     | Green: suitable for quantification
 %   warning   | 5*T1 <= d1 < 7*T1               | Yellow: acceptable but caution advised
@@ -130,7 +130,7 @@
         end
     end
 
-    % --- S/N check (ICH Q2: S/N >= 200) ---
+    % --- S/N check (guideline: S/N >= 200) ---
     if isnan(snr)
         messages{end+1} = 'S/N unknown: recommend running estimateSNR first.';
         statusList{end+1} = 'unchecked';

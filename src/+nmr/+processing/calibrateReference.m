@@ -21,7 +21,8 @@
 % Notes:
 %   - Requires proc.isFT = true (FFT must have been applied).
 %   - Only params.ref_ppm (and ref_ppm_f1 for 2D) are modified; spec.data is untouched.
-%   - For 2D 'both', F2 is calibrated first, then F1 column sum is used for F1.
+%   - For 2D 'both', F2 is calibrated first, then F1. spec.data is F2 x F1;
+%     each axis is searched on the projection onto that axis.
 %   - Processing history is appended.
 %
 % See also: nmr.processing.setReference
@@ -115,13 +116,13 @@ end
 function nmrData = calibrateAxis1D(nmrData, expectedPpm, windowHz, axisLabel, solvent)
     % Get spectrum and ppm axis for the target dimension
     if strcmp(axisLabel, 'F1')
-        % F1: use column-projection of 2D spectrum
+        % F1: project onto F1 (spec.data is F2 x F1)
         if ~isfield(nmrData.spec, 'data') || isempty(nmrData.spec.data)
             nmr.util.log.warn('calibrateReference: F1 calibration skipped (spec.data empty)');
             return;
         end
         ppmVec  = nmrData.spec.ppm_f1(:);
-        specVec = real(sum(nmrData.spec.data, 2));  % sum over F2 columns
+        specVec = real(sum(nmrData.spec.data, 1)).';  % sum over F2 rows
     else
         % F2 or 1D
         if ~isfield(nmrData.spec, 'ppm') || isempty(nmrData.spec.ppm)

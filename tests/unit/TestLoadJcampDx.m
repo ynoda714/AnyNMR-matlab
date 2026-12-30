@@ -25,6 +25,16 @@ classdef TestLoadJcampDx < matlab.unittest.TestCase
     end
 
     methods (Access = private)
+        function verifyDecoded(testCase, dataLine, expected)
+            jdx = sprintf([ ...
+                '##TITLE= DupCount\n##JCAMP-DX= 5.01\n##DATA TYPE= NMR SPECTRUM\n' ...
+                '##.OBSERVE FREQUENCY= 300.0\n##.OBSERVE NUCLEUS= 1H\n##XUNITS= PPM\n' ...
+                '##FIRSTX= 10.0\n##LASTX= 0.0\n##NPOINTS= %d\n##XFACTOR= 1\n##YFACTOR= 1\n' ...
+                '##XYDATA= (X++(Y..Y))\n%s\n##END=\n'], numel(expected), dataLine);
+            d = nmr.io.loadJcampDx(testCase.writeJdx(jdx));
+            testCase.verifyEqual(real(d.spec.data), expected, 'AbsTol', 1e-9, dataLine);
+        end
+
         function p = writeJdx(testCase, content)
         % Write a JCAMP-DX string to a temp .jdx file and return the path.
             p = fullfile(testCase.TempDir, [num2str(randi(1e9)) '.jdx']);
@@ -336,14 +346,25 @@ classdef TestLoadJcampDx < matlab.unittest.TestCase
             testCase.verifyEqual(real(d.spec.data), expected, 'AbsTol', 1e-9);
         end
 
+        function testAsdfDupCountDigits(testCase)
+        % DUP counts follow JCAMP-DX: S..Z = 1..8, s = 9, further digits allowed.
+        % The count is the total number of occurrences.
+            testCase.verifyDecoded('10.0 E K Y', (5:2:19)');   % Y = 7
+            testCase.verifyDecoded('10.0 A J X', (1:7)');      % X = 6
+            testCase.verifyDecoded('10.0 A J Z', (1:9)');      % Z = 8
+            testCase.verifyDecoded('10.0 A J s', (1:10)');     % s = 9
+            testCase.verifyDecoded('10.0 A J S0', (1:11)');    % 10
+        end
+
+        function testAsdfDupAfterAbsoluteValue(testCase)
+        % DUP after a SQZ value repeats it; the value itself counts once.
+            testCase.verifyDecoded('10.0 E U', [5; 5; 5]);
+        end
+
         function testAsdfDupDecoding(testCase)
         % DUP: E K T → E=SQZ5, K=DIF+2, T=DUP(2 total).
-        % nmrglue-compatible convention (ISAS/pre-5.01): DUP letter gives TOTAL
-        % repeat count (including the preceding DIF that is "undone").
-        % Ref: nmrglue DUP_DIGITS {S:1,T:2,U:3,V:4,W:5,X:4,Y:3,Z:2}
-        % DIF+DUP T(2) → undo DIF, then add 2 pts: [5, 7, 9]
-        % (JCAMP-DX 5.01 official would give T=8 → 10 pts, but that convention
-        %  is incompatible with IUPAC TESTFID.DX and nmrglue.)
+        % The DUP letter gives the total repeat count (including the preceding DIF).
+        % DIF+DUP T(2) -> undo DIF, then add 2 pts: [5, 7, 9]
             jdx = [ ...
                 '##TITLE= DupTest\n' ...
                 '##JCAMP-DX= 5.01\n' ...
@@ -362,9 +383,9 @@ classdef TestLoadJcampDx < matlab.unittest.TestCase
             p = testCase.writeJdx(sprintf(jdx));
             d = nmr.io.loadJcampDx(p);
 
-            expected = [5; 7; 9];   % SQZ5 + (DIF+2 + DUP T=2 total) = 3 pts
+            expected = [5; 7; 9];   % SQZ5 + (DIF+2 applied twice) = 3 pts
             testCase.verifyEqual(real(d.spec.data), expected, 'AbsTol', 1e-9, ...
-                'DUP T(nmrglue-compatible, total=2) with DIF+2: [5 7 9]');
+                'DUP T (total=2) with DIF+2: [5 7 9]');
         end
 
         function testAsdfMultiDigitSqz(testCase)

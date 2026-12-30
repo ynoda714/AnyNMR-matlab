@@ -87,8 +87,8 @@ function test_load_jeol2d_smoke()
 
     % --- fnmode ---
     assert(isfield(nmrData.params, 'fnmode_f1'), 'params.fnmode_f1 must exist');
-    assert(strcmp(nmrData.params.fnmode_f1, 'QF'), ...
-        'JEOL 2D fnmode must be QF, got %s', nmrData.params.fnmode_f1);
+    assert(strcmp(nmrData.params.fnmode_f1, 'QF-N'), ...
+        'JEOL 2D fnmode must be QF-N, got %s', nmrData.params.fnmode_f1);
 
     % --- Processing state ---
     assert(~nmrData.proc.isFT,     'proc.isFT should be false after loading');

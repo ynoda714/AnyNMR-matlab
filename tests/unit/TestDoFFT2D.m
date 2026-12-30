@@ -347,8 +347,26 @@ classdef TestDoFFT2D < matlab.unittest.TestCase
             testCase.verifyEqual(numel(out.spec.ppm_f1), nF1/2);
         end
 
-        function testEchoAntiEchoOddF1Error(testCase)
+        function testEchoAntiEchoOddF1DropsLastColumn(testCase)
+            % An unpaired last F1 column (e.g. a measurement stopped partway) is
+            % dropped with a warning; the result equals that of the paired columns.
             d = makeMinimalNmrData2D(64, 15, 'Echo-AntiEcho');
+            d.raw.fid(:, end) = 1000 * d.raw.fid(:, end);   % must not leak into the result
+            paired = d;
+            paired.raw.fid = d.raw.fid(:, 1:14);
+
+            out = testCase.verifyWarning(@() nmr.processing.doFFT2D(d), ...
+                'nmr:processing:doFFT2D:oddF1EchoDropped');
+            ref = nmr.processing.doFFT2D(paired);
+
+            testCase.verifyEqual(out.spec.data, ref.spec.data);
+            testCase.verifyEqual(out.spec.ppm_f1, ref.spec.ppm_f1);
+            testCase.verifyEqual(out.params.npts_f1, 7);
+        end
+
+        function testEchoAntiEchoSingleColumnError(testCase)
+            % With one column there is no echo / anti-echo pair to process.
+            d = makeMinimalNmrData2D(64, 1, 'Echo-AntiEcho');
             testCase.verifyError(@() nmr.processing.doFFT2D(d), ...
                 'nmr:processing:doFFT2D:oddF1Echo');
         end
@@ -408,6 +426,39 @@ classdef TestDoFFT2D < matlab.unittest.TestCase
             d = makeMinimalNmrData2D(64, 16, 'QF');
             testCase.verifyWarningFree( ...
                 @() nmr.processing.doFFT2D(d, 'firstPointCorr', true));
+        end
+
+        %% --- first_point_corr_skip (ADR-002 rev.2) ---
+
+        function testSkipFlagKeepsFirstPointInF2Only(testCase)
+            % The flag must equal "F2 not halved, F1 still halved": the same as
+            % doubling row 1 of the FID and letting the default halve it
+            modes = {'QF', 'QF-N', 'TPPI', 'States', 'States-TPPI', 'Echo-AntiEcho'};
+            for k = 1:numel(modes)
+                d = makeMinimalNmrData2D(64, 16, modes{k});
+                doubled = d;
+                doubled.raw.fid(1, :) = 2 * doubled.raw.fid(1, :);
+                d.proc.first_point_corr_skip = true;
+                out = nmr.processing.doFFT2D(d);
+                expected = nmr.processing.doFFT2D(doubled);
+                testCase.verifyEqual(out.spec.data, expected.spec.data, ...
+                    'AbsTol', 1e-9, modes{k});
+                testCase.verifyFalse(out.proc.history(end).params.firstPointCorr);
+                testCase.verifyTrue(out.proc.history(end).params.firstPointCorrF1);
+            end
+        end
+
+        function testExplicitFirstPointCorrOverridesSkipFlag(testCase)
+            plain = makeMinimalNmrData2D(64, 16, 'QF');
+            flagged = plain;
+            flagged.proc.first_point_corr_skip = true;
+            for value = [true false]
+                out = nmr.processing.doFFT2D(flagged, 'firstPointCorr', value);
+                expected = nmr.processing.doFFT2D(plain, 'firstPointCorr', value);
+                testCase.verifyEqual(out.spec.data, expected.spec.data);
+                testCase.verifyEqual(out.proc.history(end).params.firstPointCorr, value);
+                testCase.verifyEqual(out.proc.history(end).params.firstPointCorrF1, value);
+            end
         end
 
         %% --- History entry ---

@@ -5,9 +5,9 @@ function test_load_31p_smoke()
 %   MRRC-B-TS32   : Bruker TopSpin 3.2, 31P zg.jt
 %                   BF1=323.898561 MHz, SW_h=100000 Hz, TD=5988, D2O
 %   CCS_31P_001   : JEOL ECZ 400, 31P; JWorkman/MIS37_PPh4Recryst
-%                   BF=161.835 MHz, SW=65789 Hz, npts=32768  (NUC-A10 P001)
+%                   BF=161.835 MHz, SW=82237 Hz, npts=32768  (NUC-A10 P001)
 %   CCS_31P_002   : JEOL ECZ 400, 31P; KYoung/Batson_Young_dppeO
-%                   BF=161.835 MHz, SW=65573 Hz, npts=121384 (NUC-A10 P002)
+%                   BF=161.835 MHz, SW=81967 Hz, npts=121384 (NUC-A10 P002)
 %
 % Fail-not-skip: data is in the project inventory.
 %
@@ -108,9 +108,9 @@ function test_load_31p_smoke()
     assert(nd001.params.bf > 161.5 && nd001.params.bf < 162.2, ...
         'BF should be ~161.835 MHz, got %.6f', nd001.params.bf);
 
-    % SW: X_SWEEP = x_sweep_clipped ~65789 Hz (NUC-A10 confirmed)
-    assert(nd001.params.sw_hz > 65000 && nd001.params.sw_hz < 66500, ...
-        'SW should be ~65789 Hz, got %.2f', nd001.params.sw_hz);
+    % SW: sampled width X_SWEEP ~82237 Hz (display width is 1/1.25 of it)
+    assert(nd001.params.sw_hz > 82000 && nd001.params.sw_hz < 82500, ...
+        'SW should be ~82237 Hz, got %.2f', nd001.params.sw_hz);
 
     % npts: 32768 (binary header, NUC-A10 Phase-1 confirmed)
     assert(nd001.params.npts == 32768, ...
@@ -160,9 +160,9 @@ function test_load_31p_smoke()
     assert(nd002.params.bf > 161.5 && nd002.params.bf < 162.2, ...
         'BF should be ~161.835 MHz, got %.6f', nd002.params.bf);
 
-    % SW: X_SWEEP = x_sweep_clipped ~65573 Hz
-    assert(nd002.params.sw_hz > 65000 && nd002.params.sw_hz < 66000, ...
-        'SW should be ~65573 Hz, got %.2f', nd002.params.sw_hz);
+    % SW: sampled width X_SWEEP ~81967 Hz
+    assert(nd002.params.sw_hz > 81700 && nd002.params.sw_hz < 82200, ...
+        'SW should be ~81967 Hz, got %.2f', nd002.params.sw_hz);
 
     % npts: 121384 (binary header, NUC-A10 Phase-1 confirmed)
     assert(nd002.params.npts == 121384, ...

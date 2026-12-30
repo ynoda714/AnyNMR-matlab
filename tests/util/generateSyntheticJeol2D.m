@@ -11,34 +11,23 @@ function jdfPath = generateSyntheticJeol2D(baseDir, varargin)
 %   bf2_hz      - F1 base frequency Hz; NaN = omit Y_OFFSET block (default: bf * 1e6)
 %   sw2_hz      - F1 spectral width Hz           (default: 4000.0)
 %   nF1         - F1 increments (t1 count)       (default: 16)
-%   nucleus     - F2 nucleus (X_PRESCANS)        (default: '1H')
-%   nucleus2    - F1 nucleus (Y_PRESCANS)        (default: '1H')
+%   nucleus     - F2 nucleus (X_DOMAIN)          (default: '1H')
+%   nucleus2    - F1 nucleus (Y_DOMAIN)          (default: '1H')
 %   solvent     - Solvent string                 (default: 'CDCl3')
 %   frequencies - [nPeaks x 2]: [f2_Hz, f1_Hz]  (default: [100, 80])
 %   amplitudes  - Peak amplitudes                (default: [1.0])
 %   T2          - F2 T2 relaxation times s       (default: [0.1])
 %   T1          - F1 T1 relaxation times s       (default: [0.05])
+%   dtype       - 'float32' or 'float64'         (default: 'float32')
+%   nativeSign  - true = store the signs as JEOL Delta does, so that the
+%                 loaded and transformed peak is at +f2, +f1 (default: false)
 %
 % Output:
 %   jdfPath - Absolute path to the created synthetic_2d.jdf file
 %
-% File layout:
-%   64-byte preamble
-%   9 named 64-byte parameter blocks:
-%     X_OFFSET    (F2 BF in Hz, float64)
-%     X_SWEEP     (F2 SW in Hz, float64)
-%     X_PRESCANS  (F2 nucleus, string)
-%     TOTAL_SCANS (nF2, uint32) 
-%     solvent     (solvent, string)
-%     Y_OFFSET    (F1 BF in Hz, float64)
-%     Y_FREQ      (F1 SW in Hz, float64)
-%     Y_PRESCANS  (F1 nucleus, string)
-%     Y_LOOP      (nF1, float64)
-%     MOD_RETURN  (nF2, uint32)
-%   FID: nF1 rows, each row = real[nF2] then imag[nF2] (LE float32 / single)
-%   NOTE: JEOL Delta 2D instruments store FID as float32 (single precision),
-%         unlike 1D FID which is float64. loadJeol derives:
-%   data_offset = filesize - nF1 * nF2 * 2 * 4
+% File layout (see writeSyntheticJdf): a (real_complex, real_complex) data
+% set, i.e. two sections (real, imaginary), each stored as square submatrices
+% of edge 32 (Two_D) or 4 (Small_Two_D, when the size is not a multiple of 32).
 
     p = inputParser;
     addParameter(p, 'bf',          400.0);
@@ -108,99 +97,52 @@ function jdfPath = generateSyntheticJeol2D(baseDir, varargin)
     end
 
     % --- Write JEOL JDF file ---
-    fout = fopen(jdfPath, 'wb', 'ieee-le');
-    if fout == -1
-        error('generateSyntheticJeol2D:cantCreate', ...
-            'Cannot create file: %s', jdfPath);
-    end
-    cleanupObj = onCleanup(@() fclose(fout)); %#ok<NASGU>
-
-    % ===== 64-byte preamble =====
-    fwrite(fout, uint8('JEOL.NMR'),        'uint8');  % bytes  0-7
-    fwrite(fout, uint8(1),                  'uint8');  % byte   8: endian=LE
-    fwrite(fout, uint8(1),                  'uint8');  % byte   9: major=1
-    fwrite(fout, uint8(0),                  'uint8');  % byte  10: minor=0
-    fwrite(fout, uint8(2),                  'uint8');  % byte  11: dt_byte
-    fwrite(fout, zeros(1, 52, 'uint8'),    'uint8');  % bytes 12-63: padding
-
-    % ===== Named parameter blocks (64 bytes each) =====
-    % F2 parameters (matching 1D JEOL format)
-    writeParamBlockF64_2D(fout, 'X_OFFSET',    bfF2 * 1e6);      % F2 BF in Hz
-    writeParamBlockF64_2D(fout, 'X_SWEEP',     swF2);             % F2 SW in Hz
-    writeParamBlockStr_2D(fout, 'X_PRESCANS',  opt.nucleus);      % F2 nucleus
-    writeParamBlockU32_2D(fout, 'TOTAL_SCANS', uint32(nF2));      % F2 npts
-
-    % Solvent
-    writeParamBlockStr_2D(fout, 'solvent',     opt.solvent);
-
-    % F1 parameters (2D specific)
-    if ~omitYOffset
-        writeParamBlockF64_2D(fout, 'Y_OFFSET', bfF1_hz);         % F1 BF in Hz (optional)
-    end
-    writeParamBlockF64_2D(fout, 'Y_FREQ',      swF1);             % F1 SW in Hz
-    writeParamBlockStr_2D(fout, 'Y_PRESCANS',  opt.nucleus2);     % F1 nucleus
-    writeParamBlockF64_2D(fout, 'Y_LOOP',      double(nF1));      % F1 increments
-    writeParamBlockU32_2D(fout, 'MOD_RETURN',  uint32(nF2));      % F2 size (uint32)
-
-    % ===== 2D FID data =====
-    % Layout: nF1 rows, each row = real[nF2] then imag[nF2]
-    % Precision: float32 by default (JEOL Delta), float64 for newer JEOL (BUG-02c).
-    %
-    % JEOL-FID-01 nativeSign mode: real JEOL Delta instruments store the FID with
-    % inverted imaginary sign (imag = -sin instead of +sin).  This is equivalent to
-    % writing conj(fidMatrix).  When nativeSign=true the test file accurately
-    % reproduces the on-disk layout of an actual JEOL 2D JDF, so that loading the
-    % file with loadJeol (which applies conj() to correct JEOL-FID-01) and then
-    % running doFFT2D produces peaks at the expected POSITIVE Hz positions.
     writeMatrix = fidMatrix;
     if opt.nativeSign
-        writeMatrix = conj(fidMatrix);  % simulate JEOL inverted imag convention
-    end
-    useFl64 = strcmpi(opt.dtype, 'float64');
-    for k = 1:nF1
-        if useFl64
-            fwrite(fout, double(real(writeMatrix(:, k))), 'float64');
-            fwrite(fout, double(imag(writeMatrix(:, k))), 'float64');
-        else
-            fwrite(fout, single(real(writeMatrix(:, k))), 'float32');
-            fwrite(fout, single(imag(writeMatrix(:, k))), 'float32');
+        % JEOL stores the F2 sign inverted; the N-type F1 sign is as written
+        writeMatrix = complex(zeros(nF2, nF1));
+        for pk = 1:nPeaks
+            f2col = opt.amplitudes(pk) * exp(-1i * 2*pi * freqs(pk, 1) * tF2) ...
+                .* exp(-tF2 / opt.T2(min(pk, end)));
+            f1row = exp(1i * 2*pi * freqs(pk, 2) * tF1) .* exp(-tF1 / opt.T1(min(pk, end)));
+            writeMatrix = writeMatrix + f2col .* f1row;
         end
     end
+
+    edge = 32;
+    format = 2;
+    if mod(nF2, edge) ~= 0 || mod(nF1, edge) ~= 0
+        edge = 4;
+        format = 12;
+    end
+    payload = [toSubmatrices(real(writeMatrix), edge); ...
+               toSubmatrices(imag(writeMatrix), edge)];
+
+    params = { ...
+        'X_POINTS', int32(nF2),     ''; ...
+        'X_DOMAIN', opt.nucleus,    ''; ...
+        'X_OFFSET', 0,              'ppm'; ...
+        'X_FREQ',   bfF2 * 1e6,     'Hz'; ...
+        'X_SWEEP',  swF2,           'Hz'; ...
+        'Y_POINTS', int32(nF1),     ''; ...
+        'Y_DOMAIN', opt.nucleus2,   ''; ...
+        'Y_OFFSET', 0,              'ppm'};
+    if ~omitYOffset
+        params(end+1, :) = {'Y_FREQ', bfF1_hz, 'Hz'};
+    end
+    params = [params; { ...
+        'Y_SWEEP',  swF1,           'Hz'; ...
+        'solvent',  opt.solvent,    ''}];
+
+    writeSyntheticJdf(jdfPath, params, payload, ...
+        'points', [nF2, nF1], 'axisType', [4, 4], ...
+        'dataFormat', format, 'precision', lower(opt.dtype));
 end
 
-function writeParamBlockF64_2D(fout, name, value)
-    fwrite(fout, uint32(1),             'uint32');
-    writeBlockName_2D(fout, name);
-    fwrite(fout, zeros(1,16,'uint8'),   'uint8');
-    fwrite(fout, value,                 'float64');
-    fwrite(fout, zeros(1, 8, 'uint8'), 'uint8');
-end
-
-function writeParamBlockU32_2D(fout, name, value)
-    fwrite(fout, uint32(2),             'uint32');
-    writeBlockName_2D(fout, name);
-    fwrite(fout, zeros(1,16,'uint8'),   'uint8');
-    fwrite(fout, value,                 'uint32');
-    fwrite(fout, zeros(1, 4, 'uint8'), 'uint8');
-    fwrite(fout, zeros(1, 8, 'uint8'), 'uint8');
-end
-
-function writeParamBlockStr_2D(fout, name, str)
-    fwrite(fout, uint32(3),             'uint32');
-    writeBlockName_2D(fout, name);
-    fwrite(fout, zeros(1,16,'uint8'),   'uint8');
-    buf    = zeros(1, 8, 'uint8');
-    src    = uint8(str);
-    n      = min(numel(src), 8);
-    buf(1:n) = src(1:n);
-    fwrite(fout, buf,                   'uint8');
-    fwrite(fout, zeros(1, 8, 'uint8'), 'uint8');
-end
-
-function writeBlockName_2D(fout, name)
-    buf    = zeros(1, 28, 'uint8');
-    src    = uint8(name);
-    n      = min(numel(src), 28);
-    buf(1:n) = src(1:n);
-    fwrite(fout, buf, 'uint8');
+function v = toSubmatrices(matrix, edge)
+% Order an (nx x ny) matrix as JEOL Delta stores it: square tiles of the
+% given edge, x running fastest inside a tile and tiles running x first.
+    [nx, ny] = size(matrix);
+    tiles = reshape(matrix, edge, nx/edge, edge, ny/edge);
+    v = reshape(permute(tiles, [1 3 2 4]), [], 1);
 end

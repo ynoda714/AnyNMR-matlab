@@ -29,6 +29,7 @@ function test_load_nmrshiftdb2_smoke()
     end
 
     passCount = 0;
+    failCount = 0;
 
     %% JDB-S1: ethanol 1H  (bf=0 → fallback 500 MHz, 2 peaks)
     f     = fullfile(dataDir, '20121623_ethanol_1H.jcamp');
@@ -58,6 +59,7 @@ function test_load_nmrshiftdb2_smoke()
             passCount = passCount + 1;
         catch ME
             nmr.util.log.warn('[FAIL] %s -- %s', label, ME.message);
+            failCount = failCount + 1;
         end
     end
 
@@ -85,6 +87,7 @@ function test_load_nmrshiftdb2_smoke()
             passCount = passCount + 1;
         catch ME
             nmr.util.log.warn('[FAIL] %s -- %s', label, ME.message);
+            failCount = failCount + 1;
         end
     end
 
@@ -113,6 +116,7 @@ function test_load_nmrshiftdb2_smoke()
             passCount = passCount + 1;
         catch ME
             nmr.util.log.warn('[FAIL] %s -- %s', label, ME.message);
+            failCount = failCount + 1;
         end
     end
 
@@ -124,4 +128,8 @@ function test_load_nmrshiftdb2_smoke()
         nmr.util.log.info('  ALL PASS (JDX-9 satisfied)');
     end
     nmr.util.log.info('  Data dir: %s', dataDir);
+
+    if failCount > 0
+        error('test:failed', 'NMRShiftDB2 smoke test: %d test(s) failed', failCount);
+    end
 end

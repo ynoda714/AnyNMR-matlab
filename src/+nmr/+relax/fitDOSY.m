@@ -9,6 +9,8 @@ function result = fitDOSY(bValues, specMatrix, varargin)
 %
 % Arguments:
 %   bValues    : [nGrad x 1] double - b-factor vector (s/m^2), non-negative, ascending.
+%                The order is not checked; the first and last columns are
+%                used as the low-b and high-b spectra.
 %                Compute with nmr.relax.computeDosyB(nmrData).
 %   specMatrix : [nPts x nGrad] double - real spectrum matrix (FFT done, real part only).
 %                Each column is the spectrum at the corresponding gradient step.

@@ -1,30 +1,32 @@
+[← README](../README.md) | 🇯🇵 [日本語](ja/preset_catalog.ja.md)
+
 # Preset Catalog — nmr.processing.applyPreset
 
-> **役割**: `nmr.processing.applyPreset` が適用する実験タイプ別パイプライン設定の一覧。
-> 各プリセットの適用条件・パラメータ・使用例・注意事項を説明する。
+> **Purpose**: A catalog of experiment-specific pipeline settings applied by `nmr.processing.applyPreset`.
+> It describes the applicability, parameters, examples, and notes for each preset.
 >
-> API リファレンス → [function_reference.md](function_reference.md)
-> 自動化レベル定義 → [README.md](../README.md#automation-levels)
+> API reference → [function_reference.md](function_reference.md)
+> Automation level definitions → [quickstart.md](quickstart.md#automation-levels)
 
 ---
 
-## プリセット一覧
+## Preset List
 
-| プリセット名 | 対象実験タイプ (例) | 核種 | 次元 | 自動化レベル |
+| Preset name | Target experiment types (examples) | Nucleus | Dimension | Automation level |
 |---|---|---|---|:---:|
 | [`standard_1H`](#standard_1h) | zg / zg30 / s2pul | ¹H | 1D | 🟢 Auto |
 | [`water_suppressed_1H`](#water_suppressed_1h) | noesypr1d / presat / metnoesy / zgpr | ¹H | 1D | 🟡 Preset |
 | [`standard_13C`](#standard_13c) | s2pul / dept135 | ¹³C | 1D | 🟡 Preset |
-| [`high_res_1H`](#high_res_1h) | zg (高分解能 qNMR) | ¹H | 1D | 🟡 Preset |
-| [`standard_19F`](#standard_19f) | 各種 ¹⁹F 実験 | ¹⁹F | 1D | 🟡 Preset |
+| [`high_res_1H`](#high_res_1h) | zg (high-resolution qNMR) | ¹H | 1D | 🟡 Preset |
+| [`standard_19F`](#standard_19f) | Various ¹⁹F experiments | ¹⁹F | 1D | 🟡 Preset |
 | [`2D_homonuclear`](#2d_homonuclear) | COSY / NOESY / TOCSY | ¹H-¹H | 2D | 🟡 Preset |
 | [`2D_heteronuclear`](#2d_heteronuclear) | HSQC / HMBC / ¹⁵N-HSQC | ¹H-X | 2D | 🟡 Preset |
 
 ---
 
-## パイプライン概要
+## Pipeline Overview
 
-### 1D プリセット
+### 1D Presets
 
 ```
 applyWindow('em', lb=<preset>) → zeroFill(factor=<preset>) → doFFT
@@ -33,25 +35,27 @@ applyWindow('em', lb=<preset>) → zeroFill(factor=<preset>) → doFFT
   → pickPeaks(minProm=<preset>, excludeRegions=<preset>)
 ```
 
-### 2D プリセット
+### 2D Presets
 
 ```
 applyWindow('em', lb=<preset>) → zeroFill(factor=<preset>) → doFFT2D
 ```
 
-> **注意**: 2D プリセットでは位相補正・ベースライン補正・ピーク検出は実行しない。
-> 2D 位相補正は `autoPhaseF1` / `correctPhaseF1` を別途呼び出す。
-> 2D クロスピーク検出は `detectCorrelations` を別途呼び出す。
+> **Note**: in 1D presets, `method`, `nStart` and `penalty` are passed to `autoPhase` only when they differ from its defaults (`'deriv'`, 1, 1). With default values `autoPhase` chooses its method for the data: JEOL spectra without their group delay (except ¹⁹F) are phased by the peak-phase fit.
+
+> **Note**: 2D presets do not perform phase correction, baseline correction, or peak picking.
+> Call `autoPhaseF1` / `correctPhaseF1` separately for 2D phase correction.
+> Call `detectCorrelations` separately for 2D cross-peak detection.
 
 ---
 
-## 各プリセット詳細
+## Preset Details
 
 ### `standard_1H`
 
-**対象**: zg / zg30 / s2pul など、水抑制なし標準 ¹H 実験
+**Target**: Standard ¹H experiments without water suppression, such as zg / zg30 / s2pul
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb | 0.3 Hz | `applyWindow('em', 'lb', 0.3)` |
 | zeroFill factor | 2 | `zeroFill('factor', 2)` |
@@ -60,9 +64,9 @@ applyWindow('em', lb=<preset>) → zeroFill(factor=<preset>) → doFFT2D
 | penalty | 1 | `autoPhase('penalty', 1)` |
 | baseline method | `'poly'`, degree=2 | `correctBaseline('method','poly','degree',2)` |
 | minProm | 0.01 | `pickPeaks('minProm', 0.01)` |
-| excludeRegions | なし | — |
+| excludeRegions | None | — |
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadBruker("path/to/bruker/1");
@@ -74,9 +78,9 @@ nmr.visualization.plotSpectrum1D(nmrData);
 
 ### `water_suppressed_1H`
 
-**対象**: noesypr1d / presat / metnoesy / zgpr など、水抑制系 ¹H 実験
+**Target**: Water-suppressed ¹H experiments, such as noesypr1d / presat / metnoesy / zgpr
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb | 0.3 Hz | `applyWindow('em', 'lb', 0.3)` |
 | zeroFill factor | 2 | `zeroFill('factor', 2)` |
@@ -87,16 +91,18 @@ nmr.visualization.plotSpectrum1D(nmrData);
 | minProm | 0.001 | `pickPeaks('minProm', 0.001)` |
 | excludeRegions | [4.2 5.2] ppm | `pickPeaks('excludeRegions', [4.2 5.2])` |
 
-**可視化時の推奨設定** (applyPreset には含まれない):
+**Visualization example** (not included in applyPreset):
 
 ```matlab
 nmr.visualization.plotSpectrum1D(nmrData, 'YLimFraction', 0.1);
 ```
 
-> `YLimFraction=0.1` は y 軸上限を全スペクトル最大値の 10% に制限し、
-> 残留水ピークに隠れた代謝物シグナルを可視化する。
+> `YLimFraction=0.1` sets the upper y-axis bound to 1.1 times the 0.1 quantile
+> of real intensities in the visible ppm range. It can clip the residual water peak,
+> but may also clip signals of interest; adjust the fraction for the data. The axis
+> is unchanged if the resulting upper bound is not greater than the minimum.
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadBruker("path/to/presat/1");
@@ -104,21 +110,21 @@ nmrData = nmr.processing.applyPreset(nmrData, 'water_suppressed_1H');
 nmr.visualization.plotSpectrum1D(nmrData, 'YLimFraction', 0.1);
 ```
 
-**選定根拠**:
-- `method='abs'` (|real(s)| のエントロピー最小化) は残留水ピーク優位スペクトルで
-  `'deriv'` より局所最小値に落ちにくい (ADR-013, S-01 検証)。
-- `nStart=4` は位相空間全体をカバーするマルチスタート数として実験タイプ依存の
-  位相ジャンプに対応する。
-- `excludeRegions=[4.2 5.2]` は水シグナル (4.7 ppm 付近) を minProm 計算から除外し、
-  代謝物ピークを検出可能にする。
+**Selection rationale**:
+- `method='abs'` (entropy minimization of |real(s)|) is less prone to local minima than
+  `'deriv'` in spectra dominated by residual water peaks.
+- `nStart=4` adds four evenly spaced zero-order phase starting points to the initial
+  estimate; the first-order starting value is unchanged.
+- `excludeRegions=[4.2 5.2]` excludes the water signal (around 4.7 ppm) from the minProm calculation,
+  enabling detection of metabolite peaks.
 
 ---
 
 ### `standard_13C`
 
-**対象**: s2pul / dept135 など標準 ¹³C 実験
+**Target**: Standard ¹³C experiments, such as s2pul / dept135
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb | 2.0 Hz | `applyWindow('em', 'lb', 2.0)` |
 | zeroFill factor | 2 | `zeroFill('factor', 2)` |
@@ -127,9 +133,9 @@ nmr.visualization.plotSpectrum1D(nmrData, 'YLimFraction', 0.1);
 | penalty | 1 | `autoPhase('penalty', 1)` |
 | baseline method | `'snip'` | `correctBaseline('method','snip')` |
 | minProm | 0.01 | `pickPeaks('minProm', 0.01)` |
-| excludeRegions | なし | — |
+| excludeRegions | None | — |
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadVarian("path/to/sample.fid");
@@ -137,19 +143,19 @@ nmrData = nmr.processing.applyPreset(nmrData, 'standard_13C');
 nmr.visualization.plotSpectrum1D(nmrData);
 ```
 
-**選定根拠**:
-- `lb=2.0 Hz` は ¹³C の典型的な線幅 (1–5 Hz) に合わせた標準値。
-  ¹H (0.3 Hz) より大きいのは ¹³C の自然線幅・カップリングが広いため。
-- `method='snip'` は疎なピーク分布 (¹³C は広い化学シフト範囲に少数のピーク) で
-  安定したベースライン推定を与える (Ryan et al. 1988)。
+**Selection rationale**:
+- `lb=2.0 Hz` is a standard value matched to typical ¹³C linewidths (1–5 Hz).
+  It is larger than for ¹H (0.3 Hz) because ¹³C has broader natural linewidths and coupling.
+- `method='snip'` provides stable baseline estimation for sparse peak distributions
+  (¹³C has few peaks over a wide chemical shift range) (Ryan et al. 1988).
 
 ---
 
 ### `high_res_1H`
 
-**対象**: qNMR 用高分解能 ¹H 実験 (zg, 長時間取り込み)
+**Target**: High-resolution ¹H experiments for qNMR (zg, long acquisition)
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb | 0.1 Hz | `applyWindow('em', 'lb', 0.1)` |
 | zeroFill factor | 4 | `zeroFill('factor', 4)` |
@@ -158,9 +164,9 @@ nmr.visualization.plotSpectrum1D(nmrData);
 | penalty | 1 | `autoPhase('penalty', 1)` |
 | baseline method | `'poly'`, degree=5 | `correctBaseline('method','poly','degree',5)` |
 | minProm | 0.005 | `pickPeaks('minProm', 0.005)` |
-| excludeRegions | なし | — |
+| excludeRegions | None | — |
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadBruker("path/to/qnmr/1");
@@ -168,18 +174,18 @@ nmrData = nmr.processing.applyPreset(nmrData, 'high_res_1H');
 nmrData = nmr.processing.integrate(nmrData, [1.0 1.2; 7.1 7.5]);
 ```
 
-**選定根拠**:
-- `lb=0.1 Hz` は積分精度を最大化するため線形化を最小限に抑える。
-- `factor=4` は qNMR に要求される高デジタル分解能を確保する。
-- `degree=5` の多項式ベースラインは広い周波数範囲にわたるゆるやかな傾きを補正する。
+**Selection rationale**:
+- `lb=0.1 Hz` minimizes line broadening to maximize integration accuracy.
+- `factor=4` provides the high digital resolution required for qNMR.
+- A polynomial baseline with `degree=5` corrects gradual slopes over a wide frequency range.
 
 ---
 
 ### `standard_19F`
 
-**対象**: 各種 ¹⁹F NMR 実験
+**Target**: Various ¹⁹F NMR experiments
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb | 1.0 Hz | `applyWindow('em', 'lb', 1.0)` |
 | zeroFill factor | 2 | `zeroFill('factor', 2)` |
@@ -188,9 +194,9 @@ nmrData = nmr.processing.integrate(nmrData, [1.0 1.2; 7.1 7.5]);
 | penalty | 1 | `autoPhase('penalty', 1)` |
 | baseline method | `'snip'` | `correctBaseline('method','snip')` |
 | minProm | 0.01 | `pickPeaks('minProm', 0.01)` |
-| excludeRegions | なし | — |
+| excludeRegions | None | — |
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadJeol("path/to/sample_19F.jdf");
@@ -198,27 +204,27 @@ nmrData = nmr.processing.applyPreset(nmrData, 'standard_19F');
 nmr.visualization.plotSpectrum1D(nmrData);
 ```
 
-**選定根拠**:
-- `lb=1.0 Hz` は ¹⁹F の典型的な線幅に対応する中間値。
-- `method='snip'` は ¹⁹F での広いスイープ幅と疎なピーク分布に適する。
+**Selection rationale**:
+- `lb=1.0 Hz` is an intermediate value corresponding to typical ¹⁹F linewidths.
+- `method='snip'` is suitable for the wide sweep width and sparse peak distribution of ¹⁹F.
 
 ---
 
 ### `2D_homonuclear`
 
-**対象**: COSY / DQF-COSY / NOESY / TOCSY など同核 2D 実験
+**Target**: Homonuclear 2D experiments, such as COSY / DQF-COSY / NOESY / TOCSY
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb (F2) | 0.5 Hz | `applyWindow('em', 'lb', 0.5)` |
 | zeroFill factor | 2 | `zeroFill('factor', 2)` |
-| 2D FFT | FnMODE 自動判定 | `doFFT2D()` |
+| 2D FFT | Automatic FnMODE detection | `doFFT2D()` |
 
-> 位相補正・ベースライン補正・ピーク検出は含まない。
-> F1 位相補正が必要な場合: `nmr.processing.autoPhaseF1(nmrData)`
-> クロスピーク検出: `nmr.processing.detectCorrelations(nmrData, 'Type','COSY')`
+> Phase correction, baseline correction, and peak picking are not included.
+> If F1 phase correction is needed: `nmr.processing.autoPhaseF1(nmrData)`
+> Cross-peak detection: `nmr.processing.detectCorrelations(nmrData, 'Type','COSY')`
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadBruker("path/to/cosy/1");
@@ -231,18 +237,18 @@ nmr.visualization.plotContour2D(nmrData);
 
 ### `2D_heteronuclear`
 
-**対象**: HSQC / HMBC / ¹⁵N-HSQC など異核 2D 実験
+**Target**: Heteronuclear 2D experiments, such as HSQC / HMBC / ¹⁵N-HSQC
 
-| パラメータ | 値 | 関数 |
+| Parameter | Value | Function |
 |---|---|---|
 | lb (F2) | 0.5 Hz | `applyWindow('em', 'lb', 0.5)` |
 | zeroFill factor | 2 | `zeroFill('factor', 2)` |
-| 2D FFT | FnMODE 自動判定 | `doFFT2D()` |
+| 2D FFT | Automatic FnMODE detection | `doFFT2D()` |
 
-> 位相補正・ベースライン補正・ピーク検出は含まない。
-> クロスピーク検出: `nmr.processing.detectCorrelations(nmrData, 'Type','HSQC')`
+> Phase correction, baseline correction, and peak picking are not included.
+> Cross-peak detection: `nmr.processing.detectCorrelations(nmrData, 'Type','HSQC')`
 
-**使用例**:
+**Example**:
 
 ```matlab
 nmrData = nmr.io.loadVarian("path/to/hsqc.fid");
@@ -253,29 +259,30 @@ nmr.visualization.plotContour2D(nmrData);
 
 ---
 
-## 手動上書きパターン
+## Manual Override Patterns
 
-プリセット適用後にパラメータを調整したい場合:
+To adjust parameters after applying a preset:
 
 ```matlab
-% プリセット後に再位相補正
-nmrData = nmr.processing.applyPreset(nmrData, 'standard_1H', 'SkipPhase', false);
-% SkipPhase=true でプリセットの位相補正をスキップして手動補正
+% Skip preset phase correction and correct manually
 nmrData = nmr.processing.applyPreset(nmrData, 'standard_1H', 'SkipPhase', true);
 nmrData = nmr.processing.correctPhase(nmrData, ph0, ph1);
 
-% 既に FFT 済みのデータに対してベースライン+ピーク検出のみ再適用
+% Reapply baseline correction and peak picking to Fourier-transformed data
 nmrData = nmr.processing.applyPreset(nmrData, 'water_suppressed_1H');
-% → proc.isFT=true を自動検出して applyWindow/zeroFill/doFFT をスキップ
+% → Automatically detects proc.isFT=true and skips applyWindow/zeroFill/doFFT
 ```
+
+For 1D data, automatic phasing also runs if `proc.isPhased` is false and
+`SkipPhase` is false. If `proc.isPhased` is true, `SkipPhase=false` does not
+force rephasing; use `correctPhase` separately for an additional correction.
 
 ---
 
-## 関連ドキュメント
+## Related Documents
 
-| ファイル | 内容 |
+| File | Description |
 |---|---|
-| [function_reference.md](function_reference.md) | `applyPreset` API リファレンス |
-| [algorithm_guide.md](algorithm_guide.md) | 各処理ステップのアルゴリズム根拠 |
-| [compatibility_matrix.md](compatibility_matrix.md) | ベンダー×実験タイプ×自動化レベル詳細表 |
-| [scenario_validation.md](scenario_validation.md) | S-01〜S-12 の実データ検証結果 |
+| [function_reference.md](function_reference.md) | `applyPreset` API reference |
+| [algorithm_guide.md](algorithm_guide.md) | Algorithmic rationale for each processing step |
+| [compatibility_matrix.md](compatibility_matrix.md) | Detailed vendor × experiment type × automation level table |

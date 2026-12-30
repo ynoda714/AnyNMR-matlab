@@ -4,7 +4,7 @@
 % Opens a blocking uifigure with ph0 / ph1 sliders for real-time phase
 % adjustment. Press "Apply" to commit, "Cancel" to discard.
 %
-% Requires R2025a or later (uifigure / uislider / uilabel API).
+% Requires MATLAB R2026b (uifigure / uislider / uilabel API).
 %
 % Usage (1D):
 %   nmrDataOut = nmr.processing.interactivePhase(nmrData)
@@ -41,7 +41,7 @@ end
 
 
 % ======================================================================
-%  1D --uifigure slider UI  (R2025a+)
+%  1D --uifigure slider UI
 % ======================================================================
 
 function nmrDataOut = i_phase1D(nmrData, titleStr)

@@ -6,7 +6,8 @@ classdef TestLoadJeolArrayed < matlab.unittest.TestCase
 % when the real data file is absent (CI environments).
 
     properties (Constant)
-        ArrayedPath = fullfile('data', 'external', 'MRRC_JEOL', '2D', 'Bruker_Tir-1.jdf')
+        ArrayedPath = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))), ...
+            'data', 'external', 'MRRC_JEOL', '2D', 'Bruker_Tir-1.jdf')
     end
 
     methods (TestClassSetup)

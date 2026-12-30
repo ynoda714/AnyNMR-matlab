@@ -1,0 +1,13 @@
+##TITLE= Synthetic NMR sample data
+##$TD= 1024
+##$NUC1= <1H>
+##$BF1= 400
+##$SW_h= 4000
+##$O1= 1600
+##$DTYPA= 0
+##$BYTORDA= 0
+##$GRPDLY= 0
+##$SOLVENT= <CDCl3>
+##$PULPROG= <cosygpqf>
+##$TE= 298
+##END=

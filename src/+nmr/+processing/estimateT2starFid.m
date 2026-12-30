@@ -1,8 +1,9 @@
 ﻿function t2star = estimateT2starFid(nmrData, varargin)
 % nmr.processing.estimateT2starFid - Estimate T2* by direct FID exponential fitting
 %
-% Estimates T2* from the time-domain FID by demodulating at the dominant
-% peak frequency and fitting A*exp(-t/T2*) to the resulting envelope.
+% Estimates T2* by fitting A*exp(-t/T2*) to the magnitude of the time-domain
+% FID. The fit describes the whole FID: with several components the result is a
+% mixture of their decays, not the T2* of one peak.
 %
 % This avoids the spectral FWHM bias introduced by shimming imperfections,
 % eddy currents, and baseline/overlap artefacts in the frequency domain,
@@ -14,8 +15,8 @@
 %   t2star = nmr.processing.estimateT2starFid(nmrData, 'noiseFrac', 0.15);
 %
 % Options (Name-Value):
-%   'peakPpm'     (scalar, [])     Peak ppm for target component. Default:
-%                                  auto-detect using FFT magnitude maximum.
+%   'peakPpm'     (scalar, [])     Accepted for compatibility; it does not
+%                                  change the result (see Algorithm, step 3).
 %   'noiseFrac'   (scalar 0<x<0.5, default 0.10)
 %                                  Fraction of FID end points used to
 %                                  estimate the noise floor.
@@ -31,9 +32,8 @@
 %   1. Quick internal FFT to find the dominant peak index.
 %   2. Convert peak index to exact FFT-bin frequency (avoids linspace offset).
 %   3. Demodulate: fid_demod = raw.fid .* exp(-1i*2*pi*f0*t).
-%      For a pure single exponential, |fid_demod| = A*exp(-t/T2*)
-%      exactly regardless of demodulation frequency (since |exp(i*phi)|=1).
-%      For multi-component FIDs, demodulation isolates the dominant peak.
+%      |fid_demod| equals |raw.fid| for every f0 (since |exp(i*phi)|=1), so
+%      demodulation does not isolate a peak and f0 does not affect the fit.
 %   4. Noise floor estimated from the last noiseFrac of the FID.
 %   5. Log-linear regression (toolbox-free) on the fitting region.
 %

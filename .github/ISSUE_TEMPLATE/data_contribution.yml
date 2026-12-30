@@ -14,7 +14,7 @@ body:
         - The data can be released under an open license (e.g., CC BY 4.0)
         - The dataset includes **raw FID + acquisition parameters** (not processed-only exports)
 
-        For detailed instructions, see [CONTRIBUTING.md](../../blob/main/CONTRIBUTING.md#how-to-contribute-data).
+        For detailed instructions, see [CONTRIBUTING.md](https://github.com/ynoda714/AnyNMR-matlab/blob/main/CONTRIBUTING.md#how-to-contribute-data).
 
   - type: dropdown
     id: wanted_id
@@ -23,9 +23,9 @@ body:
       description: Select the item from the Wanted Data table in CONTRIBUTING.md, or choose "Other"
       options:
         - "W-1 — JEOL ¹⁵N (1D or HSQC, .jdf raw FID)"
-        - "W-2 — Any vendor ¹¹B 1D"
+        - "W-2 — Bruker/JEOL ¹¹B 1D"
         - "W-3 — Any vendor ²H (deuterium) 1D"
-        - "W-4 — Any vendor ²⁹Si 1D"
+        - "W-4 — Varian/JEOL ²⁹Si 1D"
         - "W-5 — Any vendor ²³Na 1D"
         - "W-6 — Bruker/JEOL/MestReNova JCAMP-DX vendor dialect"
         - "W-7 — Any vendor JCAMP-DX ¹⁹F or ³¹P"

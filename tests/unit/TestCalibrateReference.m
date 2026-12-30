@@ -160,6 +160,35 @@ classdef TestCalibrateReference < matlab.unittest.TestCase
         end
     end
 
+    %% --- 2D: F1 axis ---
+    methods (Test)
+        function testF1UsesF1Projection(testCase)
+        % spec.data is F2 x F1. The F1 solvent peak must be searched along F1.
+            nF2 = 512; nF1 = 128; bf = 400.0; swF2 = 4000.0; swF1 = 4000.0;
+            nmrData = testCase.makeProcessed1D(2.50, bf, swF2, nF2, 0.0);
+            nmrData.raw.dim           = 2;
+            nmrData.params.nucleus_f1 = '1H';
+            nmrData.params.bf_f1      = bf;
+            nmrData.params.sw_hz_f1   = swF1;
+            nmrData.params.npts_f1    = nF1;
+            nmrData.params.ref_ppm_f1 = 0;
+            nmrData = nmr.util.calcAxes(nmrData);
+
+            % One peak: F2 = 2.50 ppm, F1 = 2.20 ppm (0.30 ppm off)
+            [~, i2] = min(abs(nmrData.spec.ppm    - 2.50));
+            [~, i1] = min(abs(nmrData.spec.ppm_f1 - 2.20));
+            nmrData.spec.data = zeros(nF2, nF1);
+            nmrData.spec.data(i2, i1) = 1;
+
+            dOut = nmr.processing.calibrateReference(nmrData, ...
+                'solvent', 'DMSO-d6', 'axis', 'F1');
+
+            testCase.verifyEqual(dOut.spec.ppm_f1(i1), 2.50, 'AbsTol', 1e-9);
+            testCase.verifyEqual(dOut.params.ref_ppm, nmrData.params.ref_ppm, ...
+                'F2 reference must not change');
+        end
+    end
+
     %% --- CAL-01f: carrier_relative flag ---
     methods (Test)
         function testCarrierRelativeFlagSetByLoadJeol(testCase)

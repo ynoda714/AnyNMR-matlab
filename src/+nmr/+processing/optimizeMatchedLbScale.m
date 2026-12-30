@@ -5,13 +5,15 @@ function result = optimizeMatchedLbScale(nmrData, varargin)
 %   result = nmr.processing.optimizeMatchedLbScale(nmrData, 't2star', 0.08);
 %   result = nmr.processing.optimizeMatchedLbScale(nmrData, ...
 %       't2star', 0.08, 'lbCandidates', [0.5 0.75 1.0 1.25 1.5], ...
-%       'zeroFillFactor', 2, 'firstPointCorr', true, 'autoPhase', false);
+%       'zeroFillFactor', 2, 'autoPhase', false);
 %
 % Options (Name-Value):
 %   't2star'         (required, scalar > 0)   T2* estimate used by matched filter
 %   'lbCandidates'   (numeric vector, default [0.5 0.75 1 1.25 1.5 2.0])
 %   'zeroFillFactor' (scalar >= 1, default 1)
-%   'firstPointCorr' (logical, default true)
+%   'firstPointCorr' (logical, default true) - passed to doFFT only when given;
+%                    otherwise doFFT's own rule applies, so data with
+%                    proc.first_point_corr_skip keeps its first point
 %   'autoPhase'      (logical, default false)
 %   'noiseFrac'      (scalar in (0,0.5), default 0.05)
 %   'noiseRegion'    (1x2 double, default [])
@@ -68,7 +70,12 @@ function result = optimizeMatchedLbScale(nmrData, varargin)
     lbCandidates = i_validateCandidateGrid_(p.Results.lbCandidates);
 
     zfFactor       = p.Results.zeroFillFactor;
-    firstPointCorr = p.Results.firstPointCorr;
+    % Forward only an explicit choice, so that doFFT can honour
+    % proc.first_point_corr_skip (ADR-013 B-4 rev.1).
+    fftArgs = {};
+    if ~ismember('firstPointCorr', p.UsingDefaults)
+        fftArgs = {'firstPointCorr', p.Results.firstPointCorr};
+    end
     doAutoPhase    = p.Results.autoPhase;
     noiseFrac      = p.Results.noiseFrac;
     noiseRegion    = p.Results.noiseRegion;
@@ -94,7 +101,7 @@ function result = optimizeMatchedLbScale(nmrData, varargin)
             if zfFactor > 1
                 d = nmr.processing.zeroFill(d, 'factor', zfFactor);
             end
-            d = nmr.processing.doFFT(d, 'firstPointCorr', firstPointCorr);
+            d = nmr.processing.doFFT(d, fftArgs{:});
             if doAutoPhase
                 d = nmr.processing.autoPhase(d);
             end

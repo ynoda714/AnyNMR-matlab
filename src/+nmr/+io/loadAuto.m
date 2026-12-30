@@ -9,7 +9,7 @@ function nmrData = loadAuto(dataPath)
 %              (.jdf for JEOL, .jdx/.dx for JCAMP-DX, .nmrML for nmrML)
 %
 % Output:
-%   nmrData - Standard nmrData structure (see docs/nmr_data_spec.md)
+%   nmrData - Standard nmrData structure (see docs/function_reference.md)
 %
 % Detection is delegated to nmr.util.detectVendor. The appropriate
 % loader (loadBruker, loadVarian, loadJeol, loadJcampDx, loadNmrMl)

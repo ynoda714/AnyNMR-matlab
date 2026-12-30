@@ -265,45 +265,19 @@ classdef TestLoadJeol < matlab.unittest.TestCase
                 'grpdly_corrected must be false when DECIMATION_REG=0');
         end
 
-        function testGrpdlyNonzeroFlagTrue(testCase)
-            % grpdly=7 (DECIMATION_REG block present) → grpdly_corrected must be true
-            grpdlyDir = string(tempname); mkdir(grpdlyDir);
-            testCase.addTeardown(@() rmdir(grpdlyDir, 's'));
-            jdfGrpdly = generateSyntheticJeol(grpdlyDir, ...
+        function testDecimationRegBlockIsNotAGroupDelay(testCase)
+            % The DECIMATION_REG value is the pulse width. A file without the
+            % filter parameters is loaded unshifted, with a warning.
+            blockDir = fullfile(testCase.SynthDir, 'decimation_reg_block');
+            mkdir(blockDir);
+            path = generateSyntheticJeol(blockDir, ...
                 'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 256, ...
                 'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.3], ...
                 'grpdly', 7);
-            d = nmr.io.loadJeol(jdfGrpdly);
-            testCase.verifyTrue(d.proc.grpdly_corrected, ...
-                'grpdly_corrected must be true when DECIMATION_REG>0');
-        end
-
-        function testGrpdlyShiftApplied(testCase)
-            % Verify that FID is left-shifted by round(grpdly) points.
-            % Compare grpdly=0 vs grpdly=5: first 5 points of shifted FID
-            % should equal points 6..end of the unshifted FID.
-            grpdlyDir = string(tempname); mkdir(grpdlyDir);
-            testCase.addTeardown(@() rmdir(grpdlyDir, 's'));
-
-            grpdlyDir0 = fullfile(grpdlyDir, 'd0');
-            grpdlyDir5 = fullfile(grpdlyDir, 'd5');
-            mkdir(grpdlyDir0); mkdir(grpdlyDir5);
-
-            sharedOpts = {'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 128, ...
-                          'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.3]};
-
-            jdf0 = generateSyntheticJeol(grpdlyDir0, sharedOpts{:}, 'grpdly', 0);
-            jdf5 = generateSyntheticJeol(grpdlyDir5, sharedOpts{:}, 'grpdly', 5);
-
-            d0 = nmr.io.loadJeol(jdf0);
-            d5 = nmr.io.loadJeol(jdf5);
-
-            % After applying grpdly=5 shift, fid5(1:end-5) ≈ fid0(6:end)
-            % (tail is zeroed by correctGrpdly)
-            shift = 5;
-            n = size(d0.raw.fid, 1);
-            testCase.verifyEqual(d5.raw.fid(1:n-shift), d0.raw.fid(shift+1:end), ...
-                'RelTol', 1e-10, 'GRPDLY shift: fid5(1:n-5) must equal fid0(6:end)');
+            d = testCase.verifyWarning(@() nmr.io.loadJeol(path), ...
+                'nmr:io:loadJeol:filterUnknown');
+            testCase.verifyEqual(d.params.grpdly, 0);
+            testCase.verifyFalse(d.proc.grpdly_corrected);
         end
     end
 
@@ -363,13 +337,11 @@ classdef TestLoadJeol < matlab.unittest.TestCase
 
     %% --- S03-T1/T2/T3: binary header + first_point_corr_skip (Phase 3) ---
     methods (Test)
-        function testFirstPointCorrSkipFlag(testCase)
-            % S03-T3: JEOL 1D must set first_point_corr_skip=true so that
-            % doFFT skips the standard t=0 first-point correction (which only
-            % applies to non-GRPDLY-corrected data).
+        function testFirstPointCorrectionWithoutGroupDelay(testCase)
+            % Nothing was removed, so the first point is at t = 0 and doFFT
+            % applies its usual first-point correction
             d = nmr.io.loadJeol(testCase.JdfPath);
-            testCase.verifyTrue(d.proc.first_point_corr_skip, ...
-                'S03-T3: JEOL 1D data must set proc.first_point_corr_skip=true');
+            testCase.verifyFalse(d.proc.first_point_corr_skip);
         end
 
         function testBinHdrNptsAndDataStartOverride(testCase)
@@ -410,50 +382,6 @@ classdef TestLoadJeol < matlab.unittest.TestCase
             % JDF stores float64: amplitude at t=0 must be bit-exact (no quantisation).
             testCase.verifyEqual(abs(d.raw.fid(1)), 1.0, 'AbsTol', 1e-10, ...
                 'S03-T2: FID(1) amplitude must equal 1.0 (float64 exact, correct data_start)');
-        end
-
-        function testContextBlockGrpdlyExtraction(testCase)
-            % S03-T3: When the JDF context block contains the pattern
-            %   r: NNN( MMM),g: GGG
-            % the g: value must be used as grpdly (not the DECIMATION_REG float64 value).
-            ctxDir = fullfile(testCase.SynthDir, 'ctx_grpdly');
-            mkdir(ctxDir);
-            jdfCtx = generateSyntheticJeol(ctxDir, ...
-                'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 256, ...
-                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.3], ...
-                'grpdly',         7.5, ...   % DECIMATION_REG float value (X90 pulse µs)
-                'data_start',     2048, ...  % real layout needed for context block
-                'context_grpdly', 23);       % authoritative group delay from context block
-            d = nmr.io.loadJeol(jdfCtx);
-            % Context block g:23 must win over DECIMATION_REG float 7.5
-            testCase.verifyEqual(d.params.grpdly, 23, ...
-                'S03-T3: grpdly must come from context block g: field (not DECIMATION_REG float)');
-            testCase.verifyTrue(d.proc.grpdly_corrected, ...
-                'S03-T3: grpdly_corrected must be true when context grpdly > 0');
-        end
-
-        function testDecimationRateZeroUsesOnsetGrpdly(testCase)
-            % S03-T3b: When context block contains "decimation_rate = 0;" the
-            % r:NNN,g:GGG pattern (inactive filter params) must be IGNORED.
-            % Pass 0c onset detection should then estimate grpdly from the FID peak
-            % position. fid_onset_delay=25 shifts the FID peak to position 26, so the
-            % expected onset grpdly = 25 (max_k-1).
-            drDir = fullfile(testCase.SynthDir, 'dr_zero_onset');
-            mkdir(drDir);
-            jdfDR = generateSyntheticJeol(drDir, ...
-                'bf', 400.0, 'sw_hz', 4000.0, 'npComplex', 256, ...
-                'frequencies', [100], 'amplitudes', [1.0], 'T2', [0.5], ...
-                'grpdly',                    49, ...  % DECIMATION_REG (inactive, X90 µs)
-                'data_start',              4096, ...  % real layout for context + onset
-                'context_grpdly',            49, ...  % pulse program r:NNN,g:49 (inactive)
-                'context_decimation_rate',    0, ...  % explicitly off → Skip r:NNN,g:NNN
-                'fid_onset_delay',           25);     % FID peak at position 26
-            d = nmr.io.loadJeol(jdfDR);
-            % onset detection (Pass 0c) must produce grpdly = 25
-            testCase.verifyEqual(d.params.grpdly, 25, ...
-                'S03-T3b: decimation_rate=0 must skip pulse-prog g: field; onset grpdly must be used');
-            testCase.verifyTrue(d.proc.grpdly_corrected, ...
-                'S03-T3b: grpdly_corrected must be true after onset-based correction');
         end
     end
 

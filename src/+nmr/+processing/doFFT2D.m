@@ -9,12 +9,16 @@
 %   'firstPointCorr' (logical, true)  - divide first FID point by 2 before FFT
 %                    (applied per column in F2, and per row in F1 after pairing)
 %                    Default changed to true in M4.7 Phase B (ADR-013 / B-4).
+%                    When it is not given and proc.first_point_corr_skip is
+%                    true (digital filter delay removed), the F2 point is not
+%                    halved; F1 is still halved (ADR-002 rev.2).
 %
 % Processing steps:
 %   1. F2 FFT (acquisition dimension, dim 1) via flip(fftshift(fft(., [], 1)))
 %   2. F1 combination:
 %        States/States-TPPI: odd cols (cos-mod) + i*sin-mod (even cols) -> nF1/2 output
 %        Echo-AntiEcho: S_echo + conj(S_antiEcho) -> correct frequency discrimination
+%        QF-N: N-type direct detection; the F1 frequency sign is reversed
 %        -> halves the F1 dimension (States/EA); full dimension kept (QF/TPPI)
 %   3. F1 FFT (evolution dimension, dim 2) via flip(fftshift(fft(., [], 2)))
 %   4. Build spec.ppm, spec.hz (F2) and spec.ppm_f1, spec.hz_f1 (F1) axes
@@ -29,14 +33,17 @@
 %
 % Notes:
 %   - raw.fid must be (nF2 x nF1_total) complex double (set by loadBruker/loadVarian/loadJeol)
-%   - proc.fid2D is used if present (after applyWindow2D/zeroFill2D), else raw.fid
+%   - Input FID: proc.fid2D if present, else proc.fid (written by applyWindow
+%     and zeroFill), else raw.fid
 %   - For States/States-TPPI: nF1_total must be even; nF1_out = nF1_total / 2
-%   - For QF / TPPI: nF1_out = nF1_total (no pairing step)
+%   - For Echo-AntiEcho: nF1_out = floor(nF1_total / 2); when nF1_total is odd the
+%     unpaired last column is ignored with a warning
+%   - For QF / QF-N / TPPI: nF1_out = nF1_total (no pairing step)
 %   - Bruker TPPI: phase-alternate every other F1 row before FFT
 %   - Sets proc.isFT = true after completion
 %
 % Requires:
-%   nmrData.params.fnmode_f1  -- 'QF', 'TPPI', 'States', 'States-TPPI', 'Echo-AntiEcho'
+%   nmrData.params.fnmode_f1  -- 'QF', 'QF-N', 'TPPI', 'States', 'States-TPPI', 'Echo-AntiEcho'
 %   nmrData.params.sw_hz_f1   -- F1 spectral width (Hz)
 %   nmrData.params.bf_f1      -- F1 base frequency (MHz)
 %   nmrData.params.ref_ppm_f1 -- F1 reference offset (ppm)
@@ -47,7 +54,17 @@
     p = inputParser;
     addParameter(p, 'firstPointCorr', true, @islogical);  % B-4: default true (ADR-013)
     parse(p, varargin{:});
-    fpCorr = p.Results.firstPointCorr;
+    fpCorr = p.Results.firstPointCorr;     % F1
+    fpCorrF2 = fpCorr;
+
+    % The loader sets this flag for the direct dimension only; an explicit
+    % firstPointCorr wins (same rule as doFFT).
+    if fpCorr && ...
+            ismember('firstPointCorr', p.UsingDefaults) && ...
+            isfield(nmrData.proc, 'first_point_corr_skip') && ...
+            nmrData.proc.first_point_corr_skip
+        fpCorrF2 = false;
+    end
 
     if nmrData.raw.dim ~= 2
         error('nmr:processing:doFFT2D:not2D', ...
@@ -72,7 +89,7 @@
     fnmode = nmrData.params.fnmode_f1;
 
     %% ---- Step 1: F2 FFT (along rows, dim 1) ----
-    if fpCorr
+    if fpCorrF2
         fid(1, :) = fid(1, :) / 2;
     end
 
@@ -138,18 +155,33 @@
             % Taking conj(antiEchoComp) converts exp(+i) -> exp(-i), so both components
             % add constructively at +Omega1 and the mirror peak at -Omega1 cancels.
             % Reference: Bruker TopSpin EA processing; Ernst et al. "Principles of NMR".
-            if mod(nF1, 2) ~= 0
+            if nF1 < 2
                 error('nmr:processing:doFFT2D:oddF1Echo', ...
-                    'Echo-AntiEcho mode requires even number of F1 increments (got %d)', nF1);
+                    'Echo-AntiEcho mode requires at least one echo / anti-echo pair (got %d F1 column)', nF1);
             end
-            echoComp     = specF2(:, 1:2:end);
-            antiEchoComp = specF2(:, 2:2:end);
+            if mod(nF1, 2) ~= 0
+                % An unpaired last echo column has no anti-echo partner.
+                warning('nmr:processing:doFFT2D:oddF1EchoDropped', ...
+                    'Echo-AntiEcho: odd number of F1 increments (%d); the unpaired last one is ignored.', nF1);
+            end
+            nPairs       = floor(nF1 / 2);
+            echoComp     = specF2(:, 1:2:2*nPairs);
+            antiEchoComp = specF2(:, 2:2:2*nPairs);
             f1signal = echoComp + conj(antiEchoComp);   % Bruker EA formula: S_E + conj(S_AE)
 
             if fpCorr
                 f1signal(:, 1) = f1signal(:, 1) / 2;
             end
             specF1F2 = flip(fftshift(fft(f1signal, [], 2), 2), 2);
+
+        case 'QF-N'
+            % N-type direct detection (JEOL COSY / HMBC, ADR-034): the F1
+            % modulation is exp(-i*Omega1*t1), so the F1 frequency sign is
+            % reversed. N*ifft(x) has the bins of fft(x) in reverse frequency.
+            if fpCorr
+                specF2(:, 1) = specF2(:, 1) / 2;
+            end
+            specF1F2 = flip(fftshift(ifft(specF2, [], 2) * nF1, 2), 2);
 
         otherwise   % QF, QSEQ, or unknown
             % Quadrature-free or undefined: straightforward FFT along F1
@@ -186,7 +218,8 @@
     nmrData.proc.isFT = true;
 
     opParams = struct( ...
-        'firstPointCorr', fpCorr, ...
+        'firstPointCorr', fpCorrF2, ...
+        'firstPointCorrF1', fpCorr, ...
         'fnmode',  fnmode, ...
         'nF2_in',  nF2, ...
         'nF1_in',  nF1, ...

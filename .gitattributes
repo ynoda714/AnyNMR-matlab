@@ -1,0 +1,2 @@
+# Sample data must stay byte-identical to what scripts/make_sample_data.m writes.
+data/sample/** -text

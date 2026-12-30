@@ -16,7 +16,7 @@ function fig = plotQNMR(nmrData, varargin)
 %
 % Display contents:
 %   - 1D spectrum (real part)
-%   - Hatched fill over integration ROIs
+%   - Semi-transparent fill over integration ROIs
 %   - Integration curve (cumulative integral per region)
 %   - Region labels (ppm, nH, integral value)
 %   - Traffic-light indicator from validateQuant result (top-left)

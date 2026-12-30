@@ -21,13 +21,31 @@
 %                  seeds ph0 uniformly over [-180, 180) in addition to ph0_init.
 %                  Effective against local minima in multi-peak or large-ph1 cases.
 %
-% Algorithm:
+% JEOL data without its group delay (proc.first_point_corr_skip, raw.dim not 2,
+% nucleus not 19F; ADR-035):
+%   When none of 'order', 'ph0_init', 'ph1_init', 'method', 'nStart' and
+%   'penalty' is given, ph0/ph1 are not searched with the entropy cost but
+%   fitted as a straight line to the phases of the strongest peaks, with ph1
+%   in 0..1080 degrees. history.params.method is then 'peak'. These data need
+%   a large ph1, for which the entropy cost prefers wrong phases.
+%   A single peak leaves ph1 undetermined (it stays near 0).
+%
+% Algorithm (entropy search, all other cases):
 %   Cost = H(s) + lambda * P(s)
 %   'deriv': H = -sum(p_n * ln(p_n)), p_n = |ds_n| / sum(|ds_n|), ds = diff(real(s))
 %   'abs':   H = -sum(p_n * ln(p_n)), p_n = |real(s_n)| / sum(|real(s)|)
 %   P = sum(min(real(s), 0).^2) / N  (negativity penalty)
 %
 %   Chen et al., J. Magn. Reson. 158, 164-168, 2002.
+%
+% Series (more than one column, raw.dim not 2; ADR-035):
+%   One ph0/ph1 pair, found on column 1, is applied to every column. A series
+%   counts as inverting (inversion recovery) when the first and last FIDs have
+%   opposite signs and the signal rises monotonically from one to the other.
+%   Then ph0 is turned by 180 degrees so that the LAST column is positive, and
+%   phase_quality is computed on the last column. Delays must be in ascending
+%   order; a series that never crosses zero cannot be recognised, and a pulse
+%   width sweep limited to 90-270 degrees looks like an inversion recovery.
 %
 % Notes:
 %   - Requires proc.isFT = true
@@ -59,8 +77,12 @@
     method   = p.Results.method;
     nStart   = max(1, round(p.Results.nStart));
 
+    % Any search option means the caller wants the entropy search
+    searchOptions = {'order', 'ph0_init', 'ph1_init', 'method', 'nStart', 'penalty'};
+    usePeakFit = all(ismember(searchOptions, p.UsingDefaults)) && i_isPeakFitData_(nmrData);
+
     % Auto-estimate ph0 from FID first point when ph0_init is not explicit
-    if isempty(ph0_init)
+    if isempty(ph0_init) && ~usePeakFit
         if p.Results.initFromFid && isfield(nmrData, 'raw') && ...
                 isfield(nmrData.raw, 'fid') && ~isempty(nmrData.raw.fid)
             fid1D    = nmrData.raw.fid(:, 1);   % first column (1D or F2 of 2D)
@@ -111,54 +133,75 @@
                       isfield(nmrData.proc, 'first_point_corr_skip') && ...
                       nmrData.proc.first_point_corr_skip;
 
-    % --- Build ph0 candidate seeds for multi-start ---
-    if nStart == 1
-        ph0_cands = ph0_init;
+    if usePeakFit
+        [ph0_opt, ph1_opt] = i_fitPeakPhase_(spec0);
+        exitflag = 1;
+        method   = 'peak';
     else
-        grid_tmp  = linspace(-180, 180, nStart + 1);
-        ph0_cands = unique([ph0_init, grid_tmp(1:end-1)]);
-    end
-
-    % --- Optimization (multi-start: keep global minimum) ---
-    opts = optimset('Display', 'off', 'TolX', 1e-4, 'TolFun', 1e-6, ...
-                    'MaxIter', 3000, 'MaxFunEvals', 10000);
-
-    if order == 0
-        x0_base = @(ph0_c) ph0_c;
-    else
-        x0_base = @(ph0_c) [ph0_c, ph1_init];
-    end
-
-    best_cost = Inf;
-    x_opt     = x0_base(ph0_init);
-    exitflag  = -1;
-
-    for k_start = 1:numel(ph0_cands)
-        x0_k = x0_base(ph0_cands(k_start));
-        [x_k, c_k, f_k] = fminsearch(@phaseCost, x0_k, opts);
-        if c_k < best_cost
-            best_cost = c_k;
-            x_opt     = x_k;
-            exitflag  = f_k;
+        % --- Build ph0 candidate seeds for multi-start ---
+        if nStart == 1
+            ph0_cands = ph0_init;
+        else
+            grid_tmp  = linspace(-180, 180, nStart + 1);
+            ph0_cands = unique([ph0_init, grid_tmp(1:end-1)]);
         end
-    end
 
-    if exitflag <= 0
-        nmr.util.log.warn('autoPhase: fminsearch did not converge (exitflag=%d)', exitflag);
-    end
+        % --- Optimization (multi-start: keep global minimum) ---
+        opts = optimset('Display', 'off', 'TolX', 1e-4, 'TolFun', 1e-6, ...
+                        'MaxIter', 3000, 'MaxFunEvals', 10000);
 
-    ph0_opt = x_opt(1);
-    ph1_opt = 0;
-    if numel(x_opt) > 1
-        ph1_opt = x_opt(2);
+        if order == 0
+            x0_base = @(ph0_c) ph0_c;
+        else
+            x0_base = @(ph0_c) [ph0_c, ph1_init];
+        end
+
+        best_cost = Inf;
+        x_opt     = x0_base(ph0_init);
+        exitflag  = -1;
+
+        for k_start = 1:numel(ph0_cands)
+            x0_k = x0_base(ph0_cands(k_start));
+            [x_k, c_k, f_k] = fminsearch(@phaseCost, x0_k, opts);
+            if c_k < best_cost
+                best_cost = c_k;
+                x_opt     = x_k;
+                exitflag  = f_k;
+            end
+        end
+
+        if exitflag <= 0
+            nmr.util.log.warn('autoPhase: fminsearch did not converge (exitflag=%d)', exitflag);
+        end
+
+        ph0_opt = x_opt(1);
+        ph1_opt = 0;
+        if numel(x_opt) > 1
+            ph1_opt = x_opt(2);
+        end
     end
 
     % Warn if phase values are suspiciously large
     if abs(ph0_opt) > 360
         nmr.util.log.warn('autoPhase: |ph0|=%.1fdeg > 360deg -- unexpected; verify result', ph0_opt);
     end
-    if abs(ph1_opt) > 500
+    if abs(ph1_opt) > 500 && ~usePeakFit   % large ph1 is expected for the peak fit
         nmr.util.log.warn('autoPhase: |ph1|=%.1fdeg > 500deg -- possible large GRPDLY artifact', ph1_opt);
+    end
+
+    % A sign-inverting series is negative in column 1, so make the last column
+    % positive instead (ADR-035).
+    seriesInverted = isMultiCol && i_isInvertingSeries_(nmrData);
+    refCol = 1;
+    if seriesInverted
+        refCol = size(nmrData.spec.data, 2);
+        phi = (ph0_opt + ph1_opt .* ((0:N-1)'/N - 0.5)) .* (pi/180);
+        sLast = nmrData.spec.data(:, refCol) .* exp(1i .* phi);
+        [~, iPeak] = max(abs(sLast));
+        if real(sLast(iPeak)) < 0
+            ph0_opt = ph0_opt - 180 * sign(ph0_opt + (ph0_opt == 0));
+        end
+        nmr.util.log.info('autoPhase: sign-inverting series; last column set positive');
     end
 
     % Apply the optimized correction (adds a 'correctPhase' entry to history)
@@ -169,17 +212,18 @@
     nmrData.proc.history(end).params    = struct( ...
         'ph0', ph0_opt, 'ph1', ph1_opt, 'pivot', 0.5, ...
         'order', order, 'exitflag', exitflag, ...
-        'method', method, 'nStart', nStart, 'penalty', lambda);
+        'method', method, 'nStart', nStart, 'penalty', lambda, ...
+        'series_inverted', seriesInverted);
 
     nmr.util.log.info('autoPhase: ph0=%.2fdeg, ph1=%.2fdeg (exitflag=%d, method=%s)', ...
         ph0_opt, ph1_opt, exitflag, method);
 
     % --- B-1: Compute phase quality metrics (ADR-013) ---
-    % For multi-column data (DOSY), use column 1 for quality metrics.
-    % Using all columns would inflate neg_integral_ratio because later gradient
-    % steps have near-noise-level signals with ~50% negative values.
+    % For multi-column data use one column: column 1, or the last column of a
+    % sign-inverting series. Using all columns would inflate neg_integral_ratio
+    % because weak columns have near-noise signals with ~50% negative values.
     if isMultiCol
-        sPhased = real(nmrData.spec.data(:, 1));
+        sPhased = real(nmrData.spec.data(:, refCol));
     else
         sPhased = real(nmrData.spec.data(:));
     end
@@ -294,4 +338,65 @@
 
         cost = H + lambda * neg_penalty;
     end
+end
+
+function tf = i_isInvertingSeries_(nmrData)
+% True when the first and last FIDs of a series are anti-correlated and the
+% projection of the columns onto the last one rises monotonically (a pulse
+% width sweep changes sign too, but goes up and down).
+% The points are weighted by the mean power envelope of the whole series with
+% the noise floor (median of the last quarter) removed.
+    tf = false;
+    if ~isfield(nmrData, 'raw') || ~isfield(nmrData.raw, 'fid') || ...
+            (isfield(nmrData.raw, 'dim') && isequal(nmrData.raw.dim, 2))
+        return;
+    end
+    X = nmrData.raw.fid;
+    if size(X, 2) ~= size(nmrData.spec.data, 2) || size(X, 1) < 4
+        return;
+    end
+    w = movmean(mean(abs(X).^2, 2), 9);
+    w = max(w - median(w(end - floor(end/4):end)), 0);
+    a = X(:, 1);
+    z = X(:, end);
+    r = real(sum(w .* conj(a) .* z)) / ...
+        sqrt(sum(w .* abs(a).^2) * sum(w .* abs(z).^2));
+    proj = real((w .* z)' * X) / sum(w .* abs(z).^2);   % last column = 1
+    maxDrop = max(cummax(proj) - proj);                 % 0.2 allows for noise
+    tf = r < -0.3 && maxDrop <= 0.2;   % NaN (no signal) compares false
+end
+
+function tf = i_isPeakFitData_(nmrData)
+% 1-D or arrayed data whose group delay was removed, except 19F (ADR-035).
+    tf = isfield(nmrData.proc, 'first_point_corr_skip') && ...
+         isequal(logical(nmrData.proc.first_point_corr_skip), true);
+    if tf && isfield(nmrData, 'raw') && isfield(nmrData.raw, 'dim')
+        tf = ~isequal(nmrData.raw.dim, 2);
+    end
+    if tf && isfield(nmrData, 'params') && isfield(nmrData.params, 'nucleus')
+        tf = ~strcmpi(strtrim(char(nmrData.params.nucleus)), '19F');
+    end
+end
+
+function [ph0, ph1] = i_fitPeakPhase_(spec)
+% Fit ph0 + ph1*(n/N - 0.5) to the phases of the strongest peaks of |spec|.
+% F(ph1) is the magnitude-weighted sum of the peak phasors after removing the
+% trial ph1; it is largest when all peaks line up.
+    N = numel(spec);
+    A = abs(spec(:));
+    [~, loc] = findpeaks(A, 'MinPeakHeight', max(8*median(A), 0.02*max(A)), ...
+        'MinPeakDistance', 8, 'SortStr', 'descend', 'NPeaks', 30);
+    if isempty(loc)
+        [~, loc] = max(A);
+    end
+    q = (loc(:) - 1)/N - 0.5;
+    ph1Grid = 0:2:1080;   % the ph1 of these data is positive
+    F = sum(A(loc(:)) .* exp(1i*(angle(spec(loc(:))) + q*ph1Grid*pi/180)), 1);
+    M = abs(F);
+    % smallest ph1 among the near-best points, then climb to its local maximum
+    j = find(M >= 0.98*max(M), 1);
+    while j > 1 && M(j-1) > M(j), j = j - 1; end
+    while j < numel(M) && M(j+1) > M(j), j = j + 1; end
+    ph0 = -angle(F(j)) * 180/pi;
+    ph1 = ph1Grid(j);
 end

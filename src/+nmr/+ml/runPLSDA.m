@@ -22,7 +22,7 @@ function result = runPLSDA(T, labels, varargin)
 %                    center : mean-centering only
 %                    auto   : mean-centering + unit-variance scaling (autoscale)
 %                    none   : no preprocessing
-%   'CVFolds'        integer 0 (default) or >= 2
+%   'CVFolds'        0 (default) or a number >= 2 (rounded to an integer)
 %                    0   : no CV
 %                    k>=2: run stratified k-fold CV and store result in result.cv
 %

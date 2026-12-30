@@ -175,51 +175,71 @@ function test_load_jcampdx_smoke()
         nmr.util.log.info('--- IUPAC Official Test Files (Phase B) ---');
         iupacPass = 0;
         iupacTotal = 0;
+        iupacFail = 0;
 
         % JDX-I1: BRUKAFFN.DX  – Bruker 13C spectrum, AFFN (X++(Y..Y))
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'BRUKAFFN.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'BRUKAFFN.DX', ...
             'JDX-I1 BRUKAFFN (AFFN spectrum)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I2: BRUKDIF.DX  – Bruker 13C spectrum, ASDF SQZ+DIF (same data, DIF delta encoding)
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'BRUKDIF.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'BRUKDIF.DX', ...
             'JDX-I2 BRUKDIF (ASDF SQZ+DIF spectrum)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I3: BRUKSQZ.DX  – Bruker 13C spectrum, ASDF SQZ (same data, SQZ encoding)
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'BRUKSQZ.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'BRUKSQZ.DX', ...
             'JDX-I3 BRUKSQZ (ASDF SQZ spectrum)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I4: TESTSPEC.DX – ISAS 13C spectrum (ETHYLBENZOL, ASDF)
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'TESTSPEC.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'TESTSPEC.DX', ...
             'JDX-I4 TESTSPEC (ASDF spectrum)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I5: TEST32.DX   – ISAS 13C spectrum (ETHYLBENZOL, ASDF 32-bit integers)
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'TEST32.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'TEST32.DX', ...
             'JDX-I5 TEST32 (ASDF 32-bit integers)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I6: TESTFID.DX  – NTuple FID (ASDF, Real+Imag pages) [B-NTuple]
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'TESTFID.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'TESTFID.DX', ...
             'JDX-I6 TESTFID (NTuple FID)', ...
             @(d) assertNtupleFid(d));
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I7: BRUKNTUP.DX – Bruker 13C NTuple SPECTRUM (R+I pages) [D-1]
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'BRUKNTUP.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'BRUKNTUP.DX', ...
             'JDX-I7 BRUKNTUP (NTuple SPECTRUM)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         % JDX-I8: TESTNTUP.DX – ISAS 13C NTuple SPECTRUM (R+I pages) [JDX-7]
-        iupacPass = iupacPass + runIupacTest(iupacDir, 'TESTNTUP.DX', ...
+        [passed, failed] = runIupacTest(iupacDir, 'TESTNTUP.DX', ...
             'JDX-I8 TESTNTUP (ISAS NTuple SPECTRUM)', @assertIupacSpectrum13C);
+        iupacPass = iupacPass + passed;
+        iupacFail = iupacFail + failed;
         iupacTotal = iupacTotal + 1;
 
         nmr.util.log.info('  IUPAC PASS: %d / %d', iupacPass, iupacTotal);
         if iupacPass == iupacTotal
             nmr.util.log.info('  IUPAC ALL PASS');
+        end
+        if iupacFail > 0
+            error('test:failed', 'IUPAC JCAMP-DX: %d file(s) failed', iupacFail);
         end
     else
         nmr.util.log.info('');
@@ -230,10 +250,11 @@ end
 
 %% ── Local helpers ────────────────────────────────────────────────────────────
 
-function passed = runIupacTest(iupacDir, filename, label, assertFn)
+function [passed, failed] = runIupacTest(iupacDir, filename, label, assertFn)
 %runIupacTest  Load one IUPAC file and run assertFn(nmrData).
-% Returns 1 on PASS, 0 on FAIL (prints [PASS]/[FAIL]).
+% passed / failed are 1 or 0; both are 0 when the file is absent (SKIP).
     passed = 0;
+    failed = 0;
     f = fullfile(iupacDir, filename);
     if ~isfile(f)
         nmr.util.log.warn('[SKIP] %s -- file not found', label);
@@ -247,6 +268,7 @@ function passed = runIupacTest(iupacDir, filename, label, assertFn)
         passed = 1;
     catch ME
         nmr.util.log.warn('[FAIL] %s -- %s', label, ME.message);
+        failed = 1;
     end
 end
 

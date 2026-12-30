@@ -15,9 +15,9 @@
 %   'Title'       - title string; default auto (vendor/nucleus)
 %   'Mode'        - 'abs'|'real'; 'abs' = magnitude (recommended for unphased data);
 %                   'real' = real part (for phase-corrected data). Default 'abs'.
-%   'Base'        - contour base level; default auto (5 x noise estimate)
-%   'Factor'      - geometric ratio between levels; default 1.3
-%   'NLevels'     - number of positive contour levels; default 12
+%   'Base'        - contour base level; default auto (8 x noise estimate, from the median)
+%   'Factor'      - geometric ratio between levels; default 1.2
+%   'NLevels'     - number of positive contour levels; default 16
 %   'ColorMode'   - 'standard'|'cbf'|'publication'; default 'standard'
 %   'ShowNeg'     - logical, draw negative contours (only relevant for Mode='real');
 %                   default true
@@ -212,7 +212,7 @@
     end
     hold(axC, 'off');
 
-    %% Line-weight spec (PLAN.md Phase 4): contour 0.5pt / projection 1.0pt / axes 1.5pt
+    %% Line-weight spec : contour 0.5pt / projection 1.0pt / axes 1.5pt
     projLW = 1.0;          % projection linewidth
     axLW   = 1.5;          % axes linewidth
     fSz    = 9;            % default font size

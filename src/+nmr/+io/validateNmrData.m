@@ -5,7 +5,7 @@ function validateNmrData(nmrData)
 %   nmr.io.validateNmrData(nmrData);
 %
 % Throws error() if any required field is missing or has wrong type.
-% See docs/nmr_data_spec.md for full specification.
+% See docs/function_reference.md for the nmrData structure.
 % ADR-025: raw.fid may be empty when proc.isFT=true (spectrum input mode).
 % ADR-026: info.vendor now accepts 'JCAMP-DX' and 'nmrML'.
 %

@@ -20,16 +20,6 @@ function jdfPath = generateSyntheticJeol(baseDir, varargin)
 %                    param blocks are placed starting at byte 256
 %                    FID data starts at data_start (must be >= 1288)
 %                    (default: 0 = legacy auto-offset mode)
-%   context_grpdly         - When > 0, append context block text after FID:
-%                            "r: 832( 831),g: N" to test S03-T3 context parsing
-%                            Only used when data_start > 0  (default: 0)
-%   context_decimation_rate - When >= 0, prepend "decimation_rate = N;" line to
-%                            context block text (before r:NNN,g:GGG line).
-%                            -1 = omit (default: -1)
-%   fid_onset_delay         - When > 0, prepend N complex zeros before FID data.
-%                            Shifts FID peak to position (fid_onset_delay+1).
-%                            Used to test Pass 0c onset-based grpdly detection.
-%                            Only used when data_start > 0  (default: 0)
 %
 % Output:
 %   jdfPath - Absolute path to the created synthetic.jdf file
@@ -51,7 +41,7 @@ function jdfPath = generateSyntheticJeol(baseDir, varargin)
 %   Bytes 256-...:   named 64-byte param blocks
 %   Bytes  ...-1287: padding zone 2 (zeros; byte 1284 = data_start as BE uint32)
 %   Bytes data_start-...: FID data (LE float64, sequential)
-%   Bytes [after FID]:    optional context block text (when context_grpdly > 0)
+%   Bytes [after FID]:    optional context block text (when context_x_offset_ppm is set)
 
     p = inputParser;
     addParameter(p, 'bf',               400.0);
@@ -65,10 +55,7 @@ function jdfPath = generateSyntheticJeol(baseDir, varargin)
     addParameter(p, 'T2',               [0.5]);
     addParameter(p, 'grpdly',           0);       % GRPDLY-01c: DECIMATION_REG value (0 = omit block)
     addParameter(p, 'data_start',                0);  % S03-T1/T2: 0=legacy, >0=real layout mode
-    addParameter(p, 'context_grpdly',               0);  % S03-T3: 0=none, >0=append context block
-    addParameter(p, 'context_decimation_rate',     -1);  % S03-T3b: -1=omit; >=0=include line
     addParameter(p, 'context_x_offset_ppm',        NaN); % CAL-01x: NaN=omit; numeric=write x_offset line
-    addParameter(p, 'fid_onset_delay',              0);  % S03-T3b: prepend N zero pts before FID
     parse(p, varargin{:});
     opt = p.Results;
 
@@ -144,10 +131,8 @@ function jdfPath = generateSyntheticJeol(baseDir, varargin)
         % --- Padding zone 1 (192 bytes: bytes 64-255) with npts at byte 176 ---
         % npts as big-endian uint32 at file byte 176 (0-indexed)
         % = index 176-64+1 = 113 (1-indexed within pad1, since pad1 starts at byte 64)
-        % When fid_onset_delay > 0, total written pts = npts + fid_onset_delay
-        total_npts = npts + opt.fid_onset_delay;
         pad1 = zeros(1, 192, 'uint8');
-        npts_be = flip(typecast(uint32(total_npts), 'uint8'));   % big-endian
+        npts_be = flip(typecast(uint32(npts), 'uint8'));   % big-endian
         pad1_npts_idx = 176 - 64 + 1;  % = 113
         pad1(pad1_npts_idx : pad1_npts_idx + 3) = npts_be;
         fwrite(fout, pad1, 'uint8');  % file position now = 256
@@ -167,24 +152,11 @@ function jdfPath = generateSyntheticJeol(baseDir, varargin)
         fwrite(fout, pad2, 'uint8');  % file position now = data_start_val
 
         % --- FID data (sequential LE float64: all reals then all imags) ---
-        % Optional prepend: fid_onset_delay zero pts shift FID peak to position (delay+1)
-        if opt.fid_onset_delay > 0
-            fid_to_write = [complex(zeros(opt.fid_onset_delay, 1)); fid];
-        else
-            fid_to_write = fid;
-        end
-        fwrite(fout, real(fid_to_write), 'float64');
-        fwrite(fout, imag(fid_to_write), 'float64');
+        fwrite(fout, real(fid), 'float64');
+        fwrite(fout, imag(fid), 'float64');
 
         % --- Optional context block text ---
-        % decimation_rate line + r:NNN(MMM),g:GGG pattern (S03-T3 / S03-T3b)
         ctx_text = '';
-        if opt.context_decimation_rate >= 0
-            ctx_text = [ctx_text, sprintf('decimation_rate = %d;\n', opt.context_decimation_rate)];
-        end
-        if opt.context_grpdly > 0
-            ctx_text = [ctx_text, sprintf('r: 832( 831),g: %d\n', opt.context_grpdly)];
-        end
         if isfinite(opt.context_x_offset_ppm)
             ctx_text = [ctx_text, sprintf('acquisition\n    x_offset             => %d[ppm];\n', round(opt.context_x_offset_ppm))];
         end

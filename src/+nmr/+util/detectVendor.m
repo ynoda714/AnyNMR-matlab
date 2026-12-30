@@ -9,9 +9,9 @@
 %
 % Detection rules (checked in order):
 %   JEOL     : path is a file ending with .jdf
-%   JCAMP-DX : path is a file ending with .jdx or .dx
+%   JCAMP-DX : path is a file ending with .jdx, .dx or .jcamp
 %   nmrML    : path is a file ending with .nmrML
-%   Varian   : folder name ends with .fid AND contains 'fid' + 'procpar'
+%   Varian   : folder contains 'fid' + 'procpar' (with or without .fid name)
 %   Bruker   : folder contains 'acqus' (with or without 'fid')
 %
 % See also: nmr.io.loadBruker, nmr.io.loadVarian, nmr.io.loadJeol

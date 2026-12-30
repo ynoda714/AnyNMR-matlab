@@ -252,7 +252,7 @@ function nmrData = loadByVendor_(absPath, vendor)
         case 'JEOL'
             nmrData = nmr.io.loadJeol(absPath);
         otherwise
-            detected = nmr.io.detectVendor(absPath);
+            detected = nmr.util.detectVendor(absPath);
             switch detected
                 case 'Varian'; nmrData = nmr.io.loadVarian(absPath);
                 case 'Bruker'; nmrData = nmr.io.loadBruker(absPath);

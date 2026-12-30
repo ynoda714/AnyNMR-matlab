@@ -41,6 +41,10 @@
         error('nmr:processing:pickPeaks:notFT', ...
             'pickPeaks requires proc.isFT = true. Call doFFT first.');
     end
+    if isfield(nmrData.spec, 'ppm_f1') && size(nmrData.spec.data, 2) > 1
+        error('nmr:processing:pickPeaks:not1D', ...
+            'pickPeaks does not support 2-D spectra.');
+    end
 
     p = inputParser;
     addParameter(p, 'minHeight',      [],   @(x) isempty(x) || (isnumeric(x) && isscalar(x)));

@@ -98,11 +98,12 @@ function synthPath = generateSyntheticBruker2D(baseDir, varargin)
 
         for m = 1:nF1
             t1_m = t1(m);
-            if fnMode == 4   % States: even=cos, odd=sin
+            if fnMode == 4   % States: cos / sin pairs that share one t1
+                t1_p = t1(floor((m-1)/2) + 1);   % t1 advances once per pair
                 if mod(m, 2) == 1   % odd row → cosine encoding
-                    phase_f1 = cos(2*pi * f1k * t1_m) * exp(-t1_m / T1(k));
+                    phase_f1 = cos(2*pi * f1k * t1_p) * exp(-t1_p / T1(k));
                 else                % even row → sine encoding
-                    phase_f1 = sin(2*pi * f1k * t1_m) * exp(-t1_m / T1(k));
+                    phase_f1 = sin(2*pi * f1k * t1_p) * exp(-t1_p / T1(k));
                 end
             elseif fnMode == 5  % States-TPPI: States with 90° step per increment
                 baseT1 = floor((m-1)/2);

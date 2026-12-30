@@ -15,7 +15,8 @@ function nmrData = loadJcampDx(filePath)
 %                                 a-i = 1-9  (negative, sign flipped)
 %     DIF first-digit  : J-R = 1-9 (positive delta)
 %                         j-r = 1-9 (negative delta)
-%     DUP repeat count : S=9, T=8, U=7, V=6, W=5, X=4, Y=3, Z=2
+%     DUP repeat count : S=1, T=2, U=3, V=4, W=5, X=6, Y=7, Z=8, s=9
+%                         (further digits may follow; total occurrences)
 %
 % See also: nmr.io.loadBruker, nmr.io.loadVarian, nmr.io.loadJeol,
 %           nmr.io.loadNmrMl, nmr.io.exportJcampdx, nmr.io.validateNmrData
@@ -85,6 +86,9 @@ function nmrData = loadJcampDx(filePath)
 
     % Bruker ##$xxx= dialect fallback
     brukerBf = NaN;
+
+    % Values written by exportJcampdx (ADR-029 rev.2)
+    own = struct();
 
     for iL = 1:numel(rawLines)
         ln = strtrim(rawLines{iL});
@@ -189,6 +193,11 @@ function nmrData = loadJcampDx(filePath)
                 if isfinite(v) && v > 0 && isnan(brukerBf)
                     brukerBf = v;
                 end
+
+            % ── AnyNMR private LDRs ──────────────────────────────────────────────────
+            case {'$ANYNMR_REF_PPM', '$ANYNMR_GRPDLY', ...
+                  '$ANYNMR_GRPDLY_CORRECTED', '$ANYNMR_FIRST_POINT_CORR_SKIP'}
+                own.(lower(uKey(9:end))) = str2double(val);
 
             % ── NTuple LDRs ────────────────────────────────────────────────────────────
             case 'DATA CLASS'
@@ -386,6 +395,8 @@ function nmrData = loadJcampDx(filePath)
         end
     end
 
+    nmrData = restoreOwnValues(nmrData, own);
+
     nmr.io.validateNmrData(nmrData);
     nmr.util.log.info('loadJcampDx: "%s" | %s | %d pts | bf=%.1f MHz', ...
         ldr.title, ldr.dataType, nmrData.params.npts, ldr.bf);
@@ -518,19 +529,18 @@ function [xVal, yVals, outLastY, outLastDif, endedWithDif] = ...
                 endedWithDif  = true;
 
             case 'DUP'
-                % DUP convention (nmrglue-compatible, matching ISAS/pre-5.01 JCAMP-DX):
-                % The preceding DIF was "pending" — DUP re-applies that delta
-                % tok.numVal times TOTAL (not additionally).
-                % To achieve this, undo the previously-added DIF data point
-                % (if it exists), then add the delta tok.numVal times.
-                % This gives tok.numVal total points for DIF+DUP combined,
-                % matching nmrglue's deferred-DIF behaviour.
+                % The count is the total number of occurrences of the preceding
+                % token. After a DIF, the point already added is removed and the
+                % difference is applied count times. After an absolute value, the
+                % value is already stored once, so count-1 copies are added.
                 if endedWithDif && nOut > 0
-                    % Undo the preceding DIF point
                     nOut     = nOut - 1;
                     outLastY = outLastY - outLastDif;
+                    nAdd     = tok.numVal;
+                else
+                    nAdd     = tok.numVal - 1;
                 end
-                for d = 1:tok.numVal
+                for d = 1:nAdd
                     outLastY = outLastY + outLastDif;
                     nOut = nOut + 1;
                     if nOut > numel(yVals)
@@ -539,7 +549,7 @@ function [xVal, yVals, outLastY, outLastDif, endedWithDif] = ...
                     yVals(nOut) = outLastY;
                 end
                 isFirstYToken = false;
-                endedWithDif  = (outLastDif ~= 0);   % DUP extends DIF
+                % DUP keeps the mode (DIF or absolute) of the preceding token
 
             case 'NUM'
                 % AFFN plain number = absolute Y value
@@ -562,19 +572,14 @@ function tokens = tokenizeJcampLine(line)
 % ASDF character tables (JCAMP-DX 5.01, App. B):
 %   SQZ   : @ = 0; A-I = +1..+9; a-i = -1..-9
 %   DIF   : J-R = +1..+9; j-r = -1..-9
-%   DUP   : S=9, T=8, U=7, V=6, W=5, X=4, Y=3, Z=2
+%   DUP   : S=1, T=2, U=3, V=4, W=5, X=6, Y=7, Z=8, s=9
 
     % Build lookup tables (character → decoded value)
     SQZ_POS = 'ABCDEFGHI';  % index i → value i
     SQZ_NEG = 'abcdefghi';
     DIF_POS = 'JKLMNOPQR';
     DIF_NEG = 'jklmnopqr';
-    DUP_LET = 'STUVWXYZ';
-    % DUP repeat counts: nmrglue-compatible convention (totalapplication count).
-    % JCAMP-DX 5.01 official (S=9...Z=2) and older ISAS/pre-5.01 (S=1,T=2...)
-    % differ; nmrglue's DUP_DIGITS = {S:1,T:2,U:3,V:4,W:5,X:4,Y:3,Z:2} matches
-    % observed data in the IUPAC TESTFID.DX reference file (1992 ISAS).
-    DUP_VAL = [1 2 3 4 5 4 3 2];  % S T U V W X Y Z (nmrglue-compatible)
+    DUP_LET = 'STUVWXYZs';  % index i = first digit of the repeat count
 
     nCh    = length(line);
     tokens = struct('kind', {}, 'numVal', {});
@@ -644,8 +649,9 @@ function tokens = tokenizeJcampLine(line)
         % ── DUP (S-Z) ─────────────────────────────────────────────────────
         dupIdx = strfind(DUP_LET, c);
         if ~isempty(dupIdx)
-            tokens(end+1) = struct('kind','DUP','numVal', DUP_VAL(dupIdx)); %#ok<AGROW>
-            i = i + 1;
+            [numStr, i] = collectDigits(line, i+1);
+            tokens(end+1) = struct('kind','DUP', ...
+                'numVal', buildNum(dupIdx, numStr, +1)); %#ok<AGROW>
             continue;
         end
 
@@ -696,7 +702,7 @@ function [numStr, nextPos] = collectDigits(line, startPos)
 end
 
 function v = buildNum(firstDigit, digitStr, sgn)
-%buildNum  Build numeric value from SQZ/DIF encoding.
+%buildNum  Build numeric value from SQZ/DIF/DUP encoding.
 %
 %   firstDigit: integer 1-9 (from letter lookup table index)
 %   digitStr:   remaining digit characters (may be empty)
@@ -1056,4 +1062,24 @@ function nmrData = assemblePeakTableMode(peakLines, ldr, filePath)
 
     nmrData.proc.history = addHistory(nmrData.proc.history, 'loadJcampDx', ...
         struct('dataType', 'NMR_PEAK_TABLE', 'npeaks', nPeaks));
+end
+
+function nmrData = restoreOwnValues(nmrData, own)
+%restoreOwnValues  Apply the values that exportJcampdx wrote.
+    if isfield(own, 'ref_ppm') && isfinite(own.ref_ppm)
+        nmrData.params.ref_ppm = own.ref_ppm;
+        if isfield(nmrData, 'spec') && isfield(nmrData.spec, 'hz')
+            % spec.hz is measured from the carrier (calcAxes convention)
+            nmrData.spec.hz = (nmrData.spec.ppm - own.ref_ppm) * nmrData.params.bf;
+        end
+    end
+    if isfield(own, 'grpdly')
+        nmrData.params.grpdly = own.grpdly;
+    end
+    if isfield(own, 'grpdly_corrected')
+        nmrData.proc.grpdly_corrected = own.grpdly_corrected == 1;
+    end
+    if isfield(own, 'first_point_corr_skip')
+        nmrData.proc.first_point_corr_skip = own.first_point_corr_skip == 1;
+    end
 end

@@ -236,6 +236,31 @@ classdef TestProcessing < matlab.unittest.TestCase
             testCase.verifyEqual(r.best_score, max(finiteScore), 'AbsTol', 1e-12);
         end
 
+        function testMatchedOpt_followsFirstPointSkipFlag(testCase)
+            % ADR-013 B-4 rev.1: without 'firstPointCorr' the scan follows
+            % proc.first_point_corr_skip, as the final doFFT does.
+            d = testCase.NmrData;
+            d.proc.first_point_corr_skip = true;
+            args = {'t2star', 0.08, 'lbCandidates', [0.5 1.0 1.5]};
+
+            rDefault = nmr.processing.optimizeMatchedLbScale(d, args{:});
+            rOff = nmr.processing.optimizeMatchedLbScale(d, args{:}, 'firstPointCorr', false);
+            rOn  = nmr.processing.optimizeMatchedLbScale(d, args{:}, 'firstPointCorr', true);
+
+            testCase.verifyEqual(rDefault.snr_values, rOff.snr_values);
+            testCase.verifyNotEqual(rDefault.snr_values, rOn.snr_values);
+        end
+
+        function testMatchedOpt_halvesFirstPointWithoutSkipFlag(testCase)
+            args = {'t2star', 0.08, 'lbCandidates', [0.5 1.0 1.5]};
+
+            rDefault = nmr.processing.optimizeMatchedLbScale(testCase.NmrData, args{:});
+            rOn = nmr.processing.optimizeMatchedLbScale(testCase.NmrData, args{:}, ...
+                'firstPointCorr', true);
+
+            testCase.verifyEqual(rDefault.snr_values, rOn.snr_values);
+        end
+
         function testMatchedOpt_errorIfMissingT2star(testCase)
             testCase.verifyError(...
                 @() nmr.processing.optimizeMatchedLbScale(testCase.NmrData), ...
@@ -1641,4 +1666,161 @@ classdef TestProcessing < matlab.unittest.TestCase
 
     end
 
+    % ==============================================================
+    %  autoPhase on a series (ADR-035)
+    % ==============================================================
+    methods (Test)
+        function testAutoPhase_invertedSeries_lastColumnPositive(testCase)
+            % Inversion recovery: the first column is negative, the last positive
+            d = nmr.processing.doFFT(testCase.makeSeries([-1 -0.4 0.3 0.8 1], 40));
+            d = nmr.processing.autoPhase(d);
+
+            testCase.verifyLessThan(testCase.peakSign(d, 1), 0);
+            testCase.verifyGreaterThan(testCase.peakSign(d, 5), 0);
+            testCase.verifyTrue(d.proc.history(end).params.series_inverted);
+            testCase.verifyLessThan(d.proc.phase_quality.negative_integral_ratio, 0.10);
+        end
+
+        function testAutoPhase_sameSignSeries_firstColumnPositive(testCase)
+            % Decaying series with raw.grad (DOSY): nothing changes
+            d0 = testCase.makeSeries([1 0.7 0.5 0.3 0.15], 40);
+            d0.raw.grad = linspace(1, 30, 5);
+            d = nmr.processing.autoPhase(nmr.processing.doFFT(d0));
+
+            testCase.verifyGreaterThan(testCase.peakSign(d, 1), 0);
+            testCase.verifyGreaterThan(testCase.peakSign(d, 5), 0);
+            testCase.verifyFalse(d.proc.history(end).params.series_inverted);
+        end
+
+        function testAutoPhase_noiseOnlyLastColumn_notInverted(testCase)
+            d0 = testCase.makeSeries([1 0.5 0], 40);
+            rng(3, 'twister');
+            d0.raw.fid(:, 3) = 0.01 * complex(randn(testCase.N, 1), randn(testCase.N, 1));
+            d = nmr.processing.autoPhase(nmr.processing.doFFT(d0));
+
+            testCase.verifyGreaterThan(testCase.peakSign(d, 1), 0);
+            testCase.verifyFalse(d.proc.history(end).params.series_inverted);
+        end
+
+        function testAutoPhase_pulseWidthSeries_firstColumnPositive(testCase)
+            % Nutation: sin(flip angle) rises, then changes sign. The ends are
+            % anti-correlated but the series is not an inversion recovery.
+            amps = sind([10 50 90 130 180 230 270]);
+            d = nmr.processing.autoPhase(nmr.processing.doFFT(testCase.makeSeries(amps, 40)));
+
+            testCase.verifyGreaterThan(testCase.peakSign(d, 1), 0);
+            testCase.verifyLessThan(testCase.peakSign(d, 7), 0);
+            testCase.verifyFalse(d.proc.history(end).params.series_inverted);
+        end
+
+        function testAutoPhase_invertedSeriesTwoT1_lastColumnPositive(testCase)
+            % Two peaks recovering at different rates still rise monotonically
+            tau = [0.05 0.2 0.5 1 2 5];
+            t = testCase.NmrData.raw.time;
+            fast = exp(2i*pi*200*t) .* exp(-t/testCase.T2);
+            slow = exp(2i*pi*(-600)*t) .* exp(-t/testCase.T2);
+            d0 = testCase.NmrData;
+            d0.raw.fid = fast * (1 - 2*exp(-tau/0.3)) + slow * (1 - 2*exp(-tau/1.5));
+            d = nmr.processing.autoPhase(nmr.processing.doFFT(d0));
+
+            testCase.verifyGreaterThan(testCase.peakSign(d, 6), 0);
+            testCase.verifyTrue(d.proc.history(end).params.series_inverted);
+        end
+
+        function testAutoPhase_2D_notTreatedAsSeries(testCase)
+            d = nmr.processing.doFFT(testCase.makeSeries([-1 1], 40));
+            d.raw.dim = 2;
+            d = nmr.processing.autoPhase(d);
+
+            testCase.verifyGreaterThan(testCase.peakSign(d, 1), 0);
+            testCase.verifyFalse(d.proc.history(end).params.series_inverted);
+        end
+    end
+
+    % ==============================================================
+    %  autoPhase for JEOL data without its group delay (ADR-035)
+    % ==============================================================
+    methods (Test)
+        function testAutoPhase_skipFlag_recoversLargePh1(testCase)
+            d = testCase.makeMisphased([-1400 -600 100 700 1500], 40, -700);
+            d = nmr.processing.autoPhase(d);
+
+            testCase.verifyEqual(d.proc.history(end).params.method, 'peak');
+            testCase.verifyEqual(d.proc.ph1, 700, 'AbsTol', 15);
+            testCase.verifyEqual(mod(d.proc.ph0 + 40 + 180, 360) - 180, 0, 'AbsTol', 10);
+        end
+
+        function testAutoPhase_skipFlag_ph1NotNegative(testCase)
+            % The fit searches ph1 in 0..1080 deg only (JEOL data, ADR-035)
+            d = testCase.makeMisphased([-1400 -600 100 700 1500], 40, 300);
+            d = nmr.processing.autoPhase(d);
+            testCase.verifyGreaterThanOrEqual(d.proc.ph1, 0);
+        end
+
+        function testAutoPhase_skipFlag_19F_keepsEntropy(testCase)
+            d = testCase.makeMisphased([-600 700], 40, -300);
+            d.params.nucleus = '19F';
+            d = nmr.processing.autoPhase(d);
+            testCase.verifyEqual(d.proc.history(end).params.method, 'deriv');
+        end
+
+        function testAutoPhase_skipFlag_singlePeakKeepsSmallPh1(testCase)
+            d = testCase.makeMisphased(200, 40, 0);
+            d = nmr.processing.autoPhase(d);
+
+            testCase.verifyLessThan(abs(d.proc.ph1), 30);
+            [~, i] = max(abs(d.spec.data));
+            testCase.verifyGreaterThan(real(d.spec.data(i)), 0.95 * abs(d.spec.data(i)));
+        end
+
+        function testAutoPhase_skipFlag_searchOptionKeepsEntropy(testCase)
+            d0 = testCase.makeMisphased([-600 700], 40, 0);
+            for args = {{'method', 'deriv'}, {'order', 1}, {'nStart', 2}, ...
+                    {'ph0_init', 0}, {'ph1_init', 0}, {'penalty', 1}}
+                d = nmr.processing.autoPhase(d0, args{1}{:});
+                testCase.verifyNotEqual(d.proc.history(end).params.method, 'peak', args{1}{1});
+            end
+        end
+
+        function testAutoPhase_withoutSkipFlag_keepsEntropy(testCase)
+            d = testCase.makeMisphased([-600 700], 40, 0);
+            d.proc.first_point_corr_skip = false;
+            d = nmr.processing.autoPhase(d);
+            testCase.verifyEqual(d.proc.history(end).params.method, 'deriv');
+        end
+
+        function testApplyPreset_skipFlag_defaultSettingsUsePeak(testCase)
+            d0 = testCase.NmrData;
+            d0.proc.first_point_corr_skip = true;
+            d = nmr.processing.applyPreset(d0, 'standard_13C');
+            op = d.proc.history(strcmp({d.proc.history.operation}, 'autoPhase'));
+            testCase.verifyEqual(op.params.method, 'peak');
+        end
+    end
+
+    methods
+        function d = makeMisphased(testCase, freqs, ph0, ph1)
+            % Spectrum of Lorentzian lines at freqs (Hz), then a known phase error
+            t = testCase.NmrData.raw.time;
+            d = testCase.NmrData;
+            % lines a few points wide: the method reads the phase at the peak point
+            d.raw.fid = sum(exp(2i*pi*t.*freqs) .* exp(-t./0.02), 2);
+            d.proc.first_point_corr_skip = true;
+            d = nmr.processing.doFFT(d);
+            n = (0:testCase.N-1)';
+            d.spec.data = d.spec.data .* exp(1i * pi/180 * (ph0 + ph1 * (n/testCase.N - 0.5)));
+        end
+
+        function d = makeSeries(testCase, amps, phaseDeg)
+            d = testCase.NmrData;
+            d.raw.fid = d.raw.fid * (amps .* exp(1i * phaseDeg * pi / 180));
+        end
+    end
+
+    methods (Static)
+        function s = peakSign(d, col)
+            [~, i] = max(abs(d.spec.data(:, col)));
+            s = sign(real(d.spec.data(i, col)));
+        end
+    end
 end

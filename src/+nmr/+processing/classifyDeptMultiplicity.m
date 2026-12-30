@@ -36,7 +36,7 @@ function result = classifyDeptMultiplicity(dept45, dept90, dept135, varargin)
 %     CH   : d90 >=  MinHeight
 %     CH2  : d90 <   MinHeight  AND  d135 <= -MinHeight
 %     CH3  : d90 <   MinHeight  AND  d135 >=  MinHeight
-%     quat : d45 <   MinHeight  (absent in all DEPT spectra)
+%     Quaternary carbons are not classified: they give no DEPT signal.
 %
 % Notes:
 %   - All inputs must have proc.isFT == true and raw.dim == 1 (1D)

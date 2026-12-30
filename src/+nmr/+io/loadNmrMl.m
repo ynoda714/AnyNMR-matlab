@@ -8,7 +8,8 @@ function nmrData = loadNmrMl(filePath)
 %              Complex128 (double) or Complex64 (single) byte formats.
 %     NML-2 : 1D processed spectrum — <spectrumData encodingType="base64">
 %              → spec.data + proc.isFT=true (ADR-025)
-%     NML-3 : nmrCV accession mapping (NMR:1000710 etc. → nucleus strings)
+%     NML-3 : nucleus from the ChEBI accession (ADR-029 rev.3), else from the name
+%   A group delay that is not yet corrected is reported with a warning.
 %
 %   ADR-025 : spectrum input mode (raw.fid=[], proc.isFT=true)
 %   ADR-026 : info.vendor='nmrML'
@@ -140,7 +141,7 @@ function nmrData = loadNmrMl(filePath)
         %% Spectrum input mode (ADR-025)
         specData = complex(reVec(:), imVec(:));
         ppmVec   = buildPpmAxis(sw_hz, bf, nActual);   % descending (ADR-006)
-        hzVec    = ppmVec * bf;
+        hzVec    = ppmVec * bf;                        % from the carrier
 
         nmrData.raw.fid             = [];
         nmrData.raw.time            = [];
@@ -165,6 +166,15 @@ function nmrData = loadNmrMl(filePath)
         end
         nmrData.proc.history        = addHistory(nmrData.proc.history, 'loadNmrMl', ...
             struct('mode', 'FID', 'npts', nActual, 'byteFormat', byteFormat));
+    end
+
+    nmrData = restoreOwnValues(nmrData, acqNode);
+
+    if ~isSpecMode && isfield(nmrData.params, 'grpdly') && nmrData.params.grpdly > 0 && ...
+            ~(isfield(nmrData.proc, 'grpdly_corrected') && nmrData.proc.grpdly_corrected)
+        warning('nmr:io:loadNmrMl:groupDelayNotCorrected', ...
+            ['The FID has a group delay of %.4g points that is not corrected; ' ...
+             'expect a large first-order phase error.'], nmrData.params.grpdly);
     end
 
     nmr.io.validateNmrData(nmrData);
@@ -196,57 +206,66 @@ function nuc = extractNucleus(acqNode)
 %extractNucleus  Extract nucleus from acquisitionParameterSet.
 %
 % Priority:
-%  1. Child <acquisitionNucleus name="1H"/>  → use @name
-%  2. Attribute acquisitionNucleus="NMR:1000710"  → NML-3 CV map
-%  3. Fall back to '1H'
+%  1. <acquisitionNucleus accession="..."/> when the accession is known
+%  2. Its @name (files that name the nucleus directly)
+%  3. Attribute acquisitionNucleus="..."
+%  4. Fall back to '1H'
 
-    % (1) Child element
+    % (1), (2) Child element
     nucList = acqNode.getElementsByTagName('acquisitionNucleus');
     if nucList.getLength() > 0
         nucNode = nucList.item(0);
+        acc  = char(nucNode.getAttribute('accession'));
         name = char(nucNode.getAttribute('name'));
+        nuc  = accessionToNucleus(acc);
+        if ~isempty(nuc)
+            return;
+        end
         if ~isempty(name)
             nuc = cleanNucleusName(name);
             return;
         end
-        % Try CV accession on element
-        acc = char(nucNode.getAttribute('accession'));
         if ~isempty(acc)
-            nuc = cvAccessionToNucleus(acc);
+            nmr.util.log.warn('loadNmrMl: unknown nucleus accession "%s"; using "?X"', acc);
+            nuc = '?X';
             return;
         end
     end
 
-    % (2) Attribute form
+    % (3) Attribute form
     acc = char(acqNode.getAttribute('acquisitionNucleus'));
     if ~isempty(acc)
-        nuc = cvAccessionToNucleus(acc);
+        nuc = accessionToNucleus(acc);
+        if isempty(nuc)
+            nmr.util.log.warn('loadNmrMl: unknown nucleus accession "%s"; using "?X"', acc);
+            nuc = '?X';
+        end
         return;
     end
 
-    % (3) Default
+    % (4) Default
     nmr.util.log.warn('loadNmrMl: nucleus not found; assuming 1H');
     nuc = '1H';
 end
 
-function nuc = cvAccessionToNucleus(acc)
-%cvAccessionToNucleus  NML-3: map nmrCV accession code to nucleus string.
+function nuc = accessionToNucleus(acc)
+%accessionToNucleus  ChEBI accession to nucleus string; '' when unknown.
+% The NMR:100071x numbers are not nmrCV terms; earlier AnyNMR versions wrote them.
     accMap = { ...
-        'NMR:1000710', '1H';  ...
-        'NMR:1000711', '13C'; ...
-        'NMR:1000712', '15N'; ...
-        'NMR:1000713', '19F'; ...
-        'NMR:1000714', '31P'; ...
-        'NMR:1000715', '2H';  ...
-        'NMR:1000716', '29Si'; ...
-        'NMR:1000717', '11B'  ...
+        'CHEBI:49637', '1H';   'CHEBI:29236', '1H'; ...
+        'CHEBI:29237', '2H';   'CHEBI:52451', '11B'; ...
+        'CHEBI:36928', '13C';  'CHEBI:36934', '15N'; ...
+        'CHEBI:36940', '19F';  'CHEBI:37974', '29Si'; ...
+        'CHEBI:37971', '31P'; ...
+        'NMR:1000710', '1H';   'NMR:1000711', '13C'; ...
+        'NMR:1000712', '15N';  'NMR:1000713', '19F'; ...
+        'NMR:1000714', '31P';  'NMR:1000715', '2H'; ...
+        'NMR:1000716', '29Si'; 'NMR:1000717', '11B' ...
     };
-    idx = strcmp(accMap(:,1), strtrim(acc));
+    idx = strcmp(accMap(:,1), strrep(strtrim(acc), 'CHEBI_', 'CHEBI:'));
+    nuc = '';
     if any(idx)
         nuc = accMap{idx, 2};
-    else
-        nmr.util.log.warn('loadNmrMl: unknown nucleus accession "%s"; using "?X"', acc);
-        nuc = '?X';
     end
 end
 
@@ -378,5 +397,41 @@ function history = addHistory(history, operation, params)
         history = entry;
     else
         history(end+1) = entry;
+    end
+end
+
+function nmrData = restoreOwnValues(nmrData, acqNode)
+%restoreOwnValues  Apply the userParam values that exportNmrMl wrote.
+    list = acqNode.getElementsByTagName('userParam');
+    ppmEnds = [NaN NaN];
+    for k = 0:list.getLength() - 1
+        node  = list.item(k);
+        name  = char(node.getAttribute('name'));
+        value = str2double(char(node.getAttribute('value')));
+        if ~isfinite(value)
+            continue;
+        end
+        switch name
+            case 'AnyNMR:ppm_first'
+                ppmEnds(1) = value;
+            case 'AnyNMR:ppm_last'
+                ppmEnds(2) = value;
+            case 'AnyNMR:ref_ppm'
+                nmrData.params.ref_ppm = value;
+                if isfield(nmrData, 'spec') && isfield(nmrData.spec, 'ppm')
+                    nmrData.spec.ppm = nmrData.spec.ppm + value;
+                end
+            case 'AnyNMR:grpdly'
+                nmrData.params.grpdly = value;
+            case 'AnyNMR:grpdly_corrected'
+                nmrData.proc.grpdly_corrected = value == 1;
+            case 'AnyNMR:first_point_corr_skip'
+                nmrData.proc.first_point_corr_skip = value == 1;
+        end
+    end
+    % The stored axis replaces the one rebuilt from the spectral width
+    if all(isfinite(ppmEnds)) && isfield(nmrData, 'spec') && isfield(nmrData.spec, 'ppm')
+        nmrData.spec.ppm = linspace(ppmEnds(1), ppmEnds(2), numel(nmrData.spec.ppm))';
+        nmrData.spec.hz  = (nmrData.spec.ppm - nmrData.params.ref_ppm) * nmrData.params.bf;
     end
 end

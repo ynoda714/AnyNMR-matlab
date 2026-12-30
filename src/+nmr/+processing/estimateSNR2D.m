@@ -19,8 +19,8 @@ function nmrData = estimateSNR2D(nmrData, varargin)
 %                     Override automatic F2 noise region with explicit range.
 %   'noiseRegion_f1'  (1x2 double, ppm range [lo hi] in F1)
 %                     Override automatic F1 noise region with explicit range.
-%                     If 'noiseRegion' is given but this is empty, all F1
-%                     indices are used (F2 stripe instead of corner).
+%                     If 'noiseRegion' is given but this is empty, the F1
+%                     border columns set by 'noiseFrac' are used.
 %   'threshold'       (numeric scalar)
 %                     SNR warning threshold override. When omitted, the
 %                     nucleus-aware default is used (1H: 10, 13C: 5, others: 3).

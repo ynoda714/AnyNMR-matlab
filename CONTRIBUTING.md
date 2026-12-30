@@ -1,3 +1,5 @@
+[← README](README.md)
+
 # Contributing to AnyNMR
 
 Thank you for your interest in contributing!  
@@ -10,7 +12,7 @@ but all issues and suggestions are genuinely appreciated.
 
 Please open an [Issue](../../issues/new) with the following information:
 
-1. **MATLAB version** (e.g., R2025b)
+1. **MATLAB version** (e.g., R2026b)
 2. **Operating system** (Windows / macOS / Linux)
 3. **Vendor and data type** (e.g., Bruker 1H 1D, JEOL COSY)
 4. **Steps to reproduce** — minimal code snippet or description
@@ -36,7 +38,7 @@ Feature requests most likely to be addressed:
 | Category | Examples |
 |---|---|
 | New vendor / instrument support | Additional Bruker TopSpin versions, XWIN-NMR variants |
-| New experiment type | DEPT, TOCSY, DOSY |
+| New experiment type | DEPT-HSQC, multi-component DOSY |
 | Open format support | JCAMP-DX dialects, nmrML |
 | Processing improvements | Baseline correction methods, peak fitting |
 
@@ -47,11 +49,13 @@ Feature requests most likely to be addressed:
 1. **Open an Issue first** — describe your proposed change and wait for feedback before coding.
    This avoids wasted effort if the direction doesn't align with the project goals.
 2. **Target the `main` branch**.
-3. **Follow existing conventions** (see `docs/quickstart.md` and `CLAUDE.md` for architecture rules):
-   - Logic goes in `src/+nmr/` packages Only. No logic files in the root.
-   - All parser outputs must conform to the `nmrData` struct spec (`docs/nmr_data_spec.md`).
+3. **Follow existing conventions**:
+   - Logic goes in `src/+nmr/` packages only. No logic files in the root.
+   - All parser outputs must conform to the [`nmrData` struct](docs/function_reference.md#the-nmrdata-structure).
    - New functions must include at least one `matlab.unittest` test in `tests/unit/`.
    - No Japanese text in source code comments or output strings.
+   - Run artifacts go to a folder made by `nmr.pipeline.makeRunDir()` under `result/`.
+   - Log with `nmr.util.log` (`info`, `warn`, `err`, `progress`), not `fprintf`.
 4. **Run unit tests before submitting**:
    ```matlab
    addpath(genpath("src"));
@@ -73,7 +77,6 @@ This tool is scoped to:
 Out of scope:
 - Deep learning / neural network models (toolbox licensing concerns)
 - Real-time instrument control
-- MATLAB Online-specific workarounds (deferred to a future milestone)
 
 ---
 
@@ -88,9 +91,9 @@ If you have access to any of the datasets below and can share a publicly linkabl
 | # | Vendor | Experiment / Nucleus | Format | Notes |
 |---|---|---|---|---|
 | W-1 | JEOL | ¹⁵N (any 1D or HSQC) | `.jdf` | Raw FID required — no processed-only files |
-| W-2 | Any | ¹¹B 1D | vendor raw | e.g., BF₃·Et₂O reference sample |
+| W-2 | Bruker / JEOL | ¹¹B 1D | vendor raw | e.g., BF₃·Et₂O reference sample |
 | W-3 | Any | ²H (deuterium) 1D | vendor raw | Lock-channel spectrum or dedicated probe |
-| W-4 | Any | ²⁹Si 1D | vendor raw | TMS or silicone standard |
+| W-4 | Varian / JEOL | ²⁹Si 1D | vendor raw | TMS or silicone standard |
 | W-5 | Any | ²³Na 1D | vendor raw | NaCl(aq) standard acceptable |
 | W-6 | Bruker / JEOL / MestReNova | JCAMP-DX vendor dialect | `.jdx` / `.dx` | Instrument-exported, not converted |
 | W-7 | Any | JCAMP-DX ¹⁹F or ³¹P | `.jdx` / `.dx` | Instrument-exported dialect |

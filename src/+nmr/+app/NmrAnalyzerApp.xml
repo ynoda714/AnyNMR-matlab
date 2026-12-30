@@ -1,0 +1,268 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
+<MATLABApp schemaVersion='1.0.0' release='R2026b.0' minRelease='R2026b'>
+    <UIFigure name='NMRAnalyzerApp'>
+        <Name>'NMR Analyzer'</Name>
+        <Position>[100 100 1200 800]</Position>
+        <Theme>'light'</Theme>
+        <Children>
+            <UIAxes name='UIAxes'>
+                <Position>[430 25 760 766]</Position>
+                <Title>
+                    <String>'Title'</String>
+                </Title>
+                <XLabel>
+                    <String>'X'</String>
+                </XLabel>
+                <YLabel>
+                    <String>'Y'</String>
+                </YLabel>
+                <ZLabel>
+                    <String>'Z'</String>
+                </ZLabel>
+            </UIAxes>
+            <TabGroup name='NmrTabGroup'>
+                <Position>[1 25 420 766]</Position>
+                <SelectionChangedFcn>NmrTabGroupSelectionChanged</SelectionChangedFcn>
+                <Children>
+                    <Tab name='LoadTab'>
+                        <Title>'Load'</Title>
+                        <Children>
+                            <Label name='PathLabel'>
+                                <Position>[10 700 60 22]</Position>
+                                <Text>'Path:'</Text>
+                            </Label>
+                            <Label name='MetadataLabel'>
+                                <Position>[10 604 100 20]</Position>
+                                <Text>'Metadata:'</Text>
+                            </Label>
+                            <TextArea name='MetaArea'>
+                                <Editable>'off'</Editable>
+                                <FontName>'Courier New'</FontName>
+                                <FontSize>11</FontSize>
+                                <Position>[10 396 390 206]</Position>
+                            </TextArea>
+                            <Button name='ReloadButton'>
+                                <ButtonPushedFcn>ReloadButtonPushed</ButtonPushedFcn>
+                                <Position>[150 640 130 30]</Position>
+                                <Text>'Reload'</Text>
+                                <Tooltip>'Reload the same path (discards all processing)'</Tooltip>
+                            </Button>
+                            <Button name='LoadButton'>
+                                <BackgroundColor>[0.2314 0.6667 0.1961]</BackgroundColor>
+                                <ButtonPushedFcn>LoadButtonPushed</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[10 640 130 30]</Position>
+                                <Text>'Load'</Text>
+                            </Button>
+                            <Button name='BrowseButton'>
+                                <ButtonPushedFcn>BrowseButtonPushed</ButtonPushedFcn>
+                                <Position>[296 678 94 26]</Position>
+                                <Text>'Browse...'</Text>
+                            </Button>
+                            <TextArea name='PathField'>
+                                <Position>[10 678 280 26]</Position>
+                                <Tooltip>'Path to NMR data: .jdf/.jdx file or Bruker/Varian folder'</Tooltip>
+                            </TextArea>
+                        </Children>
+                    </Tab>
+                    <Tab name='FidTab'>
+                        <Title>'FID'</Title>
+                        <Children>
+                            <Label name='WindowfunctionLabel'>
+                                <Position>[10 700 180 20]</Position>
+                                <Text>'Window function'</Text>
+                            </Label>
+                            <DropDown name='WinDrop'>
+                                <Items>{'em', 'gm', 'sine'}</Items>
+                                <Position>[10 674 200 26]</Position>
+                                <Value>'em'</Value>
+                                <ValueChangedFcn>WinDropValueChanged2</ValueChangedFcn>
+                            </DropDown>
+                            <Label name='LinebroadeningHzLabel'>
+                                <Position>[10 640 200 20]</Position>
+                                <Text>'Line broadening(Hz):'</Text>
+                            </Label>
+                            <Label name='LbLabel'>
+                                <HorizontalAlignment>'right'</HorizontalAlignment>
+                                <Position>[240 640 130 20]</Position>
+                                <Text>'0.50 Hz'</Text>
+                            </Label>
+                            <Slider name='LbSlider'>
+                                <Limits>[0 20]</Limits>
+                                <MajorTicks>[0 5 10 15 20]</MajorTicks>
+                                <MinorTicks>[0 0.5 1 1.5 2 2.5 3 3.5 4 4.5 5 5.5 6 6.5 7 7.5 8 8.5 9 9.5 10 10.5 11 11.5 12 12.5 13 13.5 14 14.5 15 15.5 16 16.5 17 17.5 18 18.5 19 19.5 20]</MinorTicks>
+                                <Position>[10 622 370 3]</Position>
+                                <Value>0.5</Value>
+                                <ValueChangedFcn>LbSliderValueChanged2</ValueChangedFcn>
+                                <ValueChangingFcn>LbSliderValueChanging2</ValueChangingFcn>
+                            </Slider>
+                            <Label name='ZerofillfactorLabel'>
+                                <Position>[10 562 140 20]</Position>
+                                <Text>'Zero fill factor:'</Text>
+                            </Label>
+                            <Button name='FftOnlyButton'>
+                                <ButtonPushedFcn>FftOnlyButtonPushed2</ButtonPushedFcn>
+                                <Position>[10 516 380 34]</Position>
+                                <Text>'FFT Only (Skip Window)'</Text>
+                                <Tooltip>'Perform FFT without apodization or zero fill (window/lb settings ignored)'</Tooltip>
+                            </Button>
+                            <Button name='AutoFftButton'>
+                                <BackgroundColor>[0.4706 0.6706 0.1882]</BackgroundColor>
+                                <ButtonPushedFcn>AutoFftButtonPushed2</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[10 470 380 30]</Position>
+                                <Text>'Auto: nucleus-default lb / em window / ZF×2 → FFT'</Text>
+                                <Tooltip>'Sets lb to nucleus-appropriate default (1H:0.5Hz, 13C:2Hz), Window=em, ZeroFill=x2, then runs FFT. Click this first if unsure.'</Tooltip>
+                            </Button>
+                            <NumericEditField name='ZfField'>
+                                <Limits>[1 32]</Limits>
+                                <Position>[160 560 80 26]</Position>
+                                <Value>2</Value>
+                                <ValueChangedFcn>ZfFieldValueChanged2</ValueChangedFcn>
+                            </NumericEditField>
+                        </Children>
+                    </Tab>
+                    <Tab name='SpectrumPhaseTab'>
+                        <Title>'Spectrum/Phase'</Title>
+                        <Tooltip>'Manual phase correction not supported for 2D in this version'</Tooltip>
+                        <Children>
+                            <Label name='ph0zeroorderphaseLabel'>
+                                <Position>[10 700 220 20]</Position>
+                                <Text>'ph0 — zero-order phase (°):'</Text>
+                            </Label>
+                            <Label name='Ph0Label'>
+                                <HorizontalAlignment>'right'</HorizontalAlignment>
+                                <Position>[260 700 120 20]</Position>
+                                <Text>'+0.0°'</Text>
+                            </Label>
+                            <Slider name='Ph0Slider'>
+                                <Limits>[-180 180]</Limits>
+                                <MajorTicks>[-180 -90 0 90 180]</MajorTicks>
+                                <MinorTicks>[-180 -175 -170 -165 -160 -155 -150 -145 -140 -135 -130 -125 -120 -115 -110 -105 -100 -95 -90 -85 -80 -75 -70 -65 -60 -55 -50 -45 -40 -35 -30 -25 -20 -15 -10 -5 0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90 95 100 105 110 115 120 125 130 135 140 145 150 155 160 165 170 175 180]</MinorTicks>
+                                <Position>[50 680 330 3]</Position>
+                                <ValueChangedFcn>Ph0SliderValueChanged2</ValueChangedFcn>
+                                <ValueChangingFcn>Ph0SliderValueChanging2</ValueChangingFcn>
+                            </Slider>
+                            <Label name='Ph1Label'>
+                                <HorizontalAlignment>'right'</HorizontalAlignment>
+                                <Position>[260 626 120 20]</Position>
+                                <Text>'+0.0°'</Text>
+                            </Label>
+                            <Label name='ph1firstorderphaseLabel'>
+                                <Position>[10 626 240 20]</Position>
+                                <Text>'ph1 — first-order phase (°):'</Text>
+                            </Label>
+                            <Slider name='Ph1Slider'>
+                                <Limits>[-3600 3600]</Limits>
+                                <MajorTicks>[-3600 -1800 0 1800 3600]</MajorTicks>
+                                <Position>[50 604 330 3]</Position>
+                                <Tooltip>'Manual phase correction not supported for 2D in this version'</Tooltip>
+                                <ValueChangedFcn>Ph1SliderValueChanged2</ValueChangedFcn>
+                                <ValueChangingFcn>Ph1SliderValueChanging2</ValueChangingFcn>
+                            </Slider>
+                            <Button name='AutoPhaseBtn'>
+                                <BackgroundColor>[0.549 0.2784 0.6784]</BackgroundColor>
+                                <ButtonPushedFcn>AutoPhaseBtnButtonPushed2</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[10 538 170 34]</Position>
+                                <Text>'Auto Phase'</Text>
+                                <Tooltip>'Not verified for this experiment type (see compatibility_matrix.md)'</Tooltip>
+                            </Button>
+                        </Children>
+                    </Tab>
+                    <Tab name='BaselineTab'>
+                        <Title>'Baseline'</Title>
+                        <Children>
+                            <Label name='CorrectionmethodLabel'>
+                                <Position>[10 700 160 20]</Position>
+                                <Text>'Correction method:'</Text>
+                            </Label>
+                            <DropDown name='BlDrop'>
+                                <Items>{'auto', 'polynomial', 'als', 'snip'}</Items>
+                                <Position>[10 674 200 26]</Position>
+                                <Value>'auto'</Value>
+                            </DropDown>
+                            <Label name='DegreeLabel'>
+                                <Position>[10 640 80 20]</Position>
+                                <Text>'Degree:'</Text>
+                            </Label>
+                            <NumericEditField name='DegField'>
+                                <Limits>[0 8]</Limits>
+                                <Position>[100 638 80 26]</Position>
+                                <Value>2</Value>
+                            </NumericEditField>
+                            <Button name='ApplyBlBtn'>
+                                <BackgroundColor>[0.8 0.4784 0.102]</BackgroundColor>
+                                <ButtonPushedFcn>ApplyBlBtnButtonPushed2</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[10 596 180 34]</Position>
+                                <Text>'Apply Baseline'</Text>
+                                <Tooltip>'Baseline correction for 2D is not available in this version'</Tooltip>
+                            </Button>
+                        </Children>
+                    </Tab>
+                    <Tab name='PeaksExportTab'>
+                        <Title>'Peaks/Export'</Title>
+                        <Children>
+                            <Label name='Minprominencefraction01Label'>
+                                <Position>[10 700 200 20]</Position>
+                                <Text>'Min prominence (fraction 0-1):'</Text>
+                            </Label>
+                            <NumericEditField name='PromField'>
+                                <Limits>[0 1]</Limits>
+                                <Position>[220 698 80 26]</Position>
+                                <Value>0.02</Value>
+                            </NumericEditField>
+                            <Button name='PickBtn'>
+                                <BackgroundColor>[0.149 0.6 0.5804]</BackgroundColor>
+                                <ButtonPushedFcn>PickBtnButtonPushed2</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[10 658 160 34]</Position>
+                                <Text>'Pick Peaks'</Text>
+                                <Tooltip>'Peak picking for 2D is not available in this version'</Tooltip>
+                            </Button>
+                            <Label name='ExportLabel'>
+                                <FontColor>[0.4 0.4 0.4]</FontColor>
+                                <FontWeight>'bold'</FontWeight>
+                                <Position>[10 616 390 20]</Position>
+                                <Text>'─── Export ──────────────────────────────'</Text>
+                            </Label>
+                            <Button name='ExpPngBtn'>
+                                <BackgroundColor>[0.251 0.2784 0.651]</BackgroundColor>
+                                <ButtonPushedFcn>ExpPngBtnButtonPushed2</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[10 574 170 34]</Position>
+                                <Text>'Export PNG'</Text>
+                            </Button>
+                            <Button name='ExpJsonBtn'>
+                                <BackgroundColor>[0.251 0.2784 0.651]</BackgroundColor>
+                                <ButtonPushedFcn>ExpJsonBtnButtonPushed2</ButtonPushedFcn>
+                                <FontColor>[1 1 1]</FontColor>
+                                <Position>[190 574 170 34]</Position>
+                                <Text>'Export JSON'</Text>
+                            </Button>
+                        </Children>
+                    </Tab>
+                </Children>
+            </TabGroup>
+            <Label name='StatusLabel'>
+                <BackgroundColor>[0.9412 0.9412 0.9412]</BackgroundColor>
+                <FontColor>[0.2 0.2 0.2]</FontColor>
+                <Position>[4 1 1192 24]</Position>
+                <Text>'Ready'</Text>
+            </Label>
+        </Children>
+    </UIFigure>
+    <RunConfiguration>
+        <StartupFcn>startupFcn</StartupFcn>
+    </RunConfiguration>
+    <AppDetails>
+        <Name>NMR Analyzer</Name>
+        <Version>1.0</Version>
+    </AppDetails>
+    <InternalData>
+        <AppId>b170aab5-17c0-4001-878f-8e64cbf974b1</AppId>
+    </InternalData>
+    <!-- Thumbnail is used by file previewers. To change how the thumbnail is captured or stored, use the App Details dialog box in App Designer. -->
+    <Thumbnail autoCapture='true'>data:image/jpg;base64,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</Thumbnail>
+</MATLABApp>

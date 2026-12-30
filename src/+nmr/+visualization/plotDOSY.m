@@ -19,7 +19,8 @@ function [fig, ax] = plotDOSY(nmrData, varargin)
 %
 % Name-Value Options:
 %   'DRange'    [1x2 double] D range (m^2/s) for log10(D) axis.
-%               Default: auto from fitted D values, expanded by +/-1 order of magnitude.
+%               Default: auto from the 2nd-98th percentile of the fitted D values
+%               (D >= 1e-13), extended by 1 decade on each side.
 %   'nLogD'     integer >= 32, number of log10(D) axis points (default: 256)
 %   'SigmaLogD' double > 0, Gaussian width in log10(D) units (default: 0.05)
 %   'Parent'    axes handle; omit to create new figure

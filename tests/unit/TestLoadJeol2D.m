@@ -133,10 +133,10 @@ classdef TestLoadJeol2D < matlab.unittest.TestCase
         end
 
         function testFnModeHomonuclear(testCase)
-            % JEOL Delta 2D uses QF (direct complex FFT) for all experiments
-            % because each t1 increment is already stored as complex FID
+            % (real_complex, real_complex) data such as COSY is N-type: the F1
+            % frequency sign is reversed (ADR-034)
             d = nmr.io.loadJeol(testCase.SynthPath);
-            testCase.verifyEqual(d.params.fnmode_f1, 'QF');
+            testCase.verifyEqual(d.params.fnmode_f1, 'QF-N');
         end
     end
 
@@ -324,16 +324,9 @@ classdef TestLoadJeol2D < matlab.unittest.TestCase
     %% --- JEOL-FID-01: conjugate correction effect in 2D (NUC-A8) ---
     methods (Test)
         function testJeolFid01ConjugateIn2D(testCase)
-            % JEOL-FID-01: loadJeol applies conj(fidMatrix) to correct the
-            % inverted imaginary sign convention used by JEOL Delta instruments
-            % (real instrument stores imag = -sin instead of +sin).
-            %
-            % This test uses generateSyntheticJeol2D with nativeSign=true, which
-            % writes conj(fidMatrix) to the file to simulate the actual JEOL
-            % on-disk layout.  After loadJeol (which applies conj()) and doFFT2D
-            % (QF mode), the dominant F1 peak must appear at a POSITIVE Hz value.
-            %
-            % Without the conj() in loadJeol, the peak would appear at -f1Sig Hz.
+            % nativeSign=true stores the signs as JEOL Delta does. After
+            % loadJeol (conj for F2) and doFFT2D (QF-N reverses F1), the peak
+            % must appear at +f2Sig, +f1Sig.
             synthDir = string(tempname); mkdir(synthDir);
             testCase.addTeardown(@() rmdir(synthDir, 's'));
 

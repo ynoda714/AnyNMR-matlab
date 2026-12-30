@@ -33,6 +33,7 @@ function test_load_bruker_multigen_smoke()
 
     passCount = 0;
     skipCount = 0;
+    failCount = 0;
 
     %% --- Entry table ---
     % { label, relPath-under-mrrcBase, nucleus, grpdlyExpected, correctedExpected,
@@ -121,6 +122,7 @@ function test_load_bruker_multigen_smoke()
 
         catch ME
             nmr.util.log.warn('[FAIL] %s -- %s', label, ME.message);
+            failCount = failCount + 1;
         end
     end
 
@@ -176,6 +178,7 @@ function test_load_bruker_multigen_smoke()
 
             catch ME
                 nmr.util.log.warn('[FAIL] %s -- %s', label, ME.message);
+                failCount = failCount + 1;
             end
         end
     end
@@ -185,6 +188,9 @@ function test_load_bruker_multigen_smoke()
     nmr.util.log.print('\n--- Multi-Gen Smoke Test Results ---');
     nmr.util.log.print('  PASS: %d / %d (skip: %d)', passCount, total, skipCount);
 
+    if failCount > 0
+        error('test:failed', 'Multi-Gen smoke test: %d entries failed', failCount);
+    end
     if passCount == 0
         error('test:allSkipped', 'All MRRC entries skipped; no data found.');
     end

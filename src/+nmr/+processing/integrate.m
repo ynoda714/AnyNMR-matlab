@@ -52,6 +52,10 @@ function nmrData = integrate(nmrData, regions, varargin)
         error('nmr:processing:integrate:notFT', ...
               'FFT has not been applied. Run doFFT first.');
     end
+    if isfield(nmrData.spec, 'ppm_f1') && size(nmrData.spec.data, 2) > 1
+        error('nmr:processing:integrate:not1D', ...
+            'integrate does not support 2-D spectra.');
+    end
     if isempty(nmrData.spec.ppm)
         error('nmr:processing:integrate:noPpm', ...
               'spec.ppm is empty. Run doFFT first.');
@@ -130,8 +134,9 @@ function nmrData = integrate(nmrData, regions, varargin)
 
         % ppm axis is descending so condition is reversed
         mask = (ppm <= p1) & (ppm >= p2);
-        if ~any(mask)
-            nmr.util.log.warn('integrate: no data points in region [%.3f, %.3f] ppm.', p1, p2);
+        if nnz(mask) < 2
+            % A region needs two points to have a width
+            nmr.util.log.warn('integrate: fewer than 2 data points in region [%.3f, %.3f] ppm.', p1, p2);
             regStructs(k).integral          = 0;
             regStructs(k).method            = integMethod;
             regStructs(k).baseline_corrected = false;
@@ -243,6 +248,11 @@ end
 
 function I = iIntegrateSegment(ppmSeg, specSeg, method)
 % Numerically integrate ppmSeg (descending) and specSeg; returns positive integral.
+    if numel(ppmSeg) < 2
+        % trapz would read a scalar second argument as a dimension
+        I = 0;
+        return;
+    end
     switch method
         case 'simpson'
             I = abs(iSimpson(ppmSeg, specSeg));

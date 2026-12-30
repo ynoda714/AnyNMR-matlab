@@ -9,13 +9,21 @@
 %   dataPath - Path to a .jdf file, or a folder containing one .jdf file.
 %
 % Output:
-%   nmrData - Standard nmrData structure (see docs/nmr_data_spec.md)
+%   nmrData - Standard nmrData structure (see docs/function_reference.md)
 %
 % JEOL Delta (.jdf) binary format support:
 %   File signature verified at load time; byte order determined from file header.
 %   Acquisition parameters (carrier frequency, sweep width, nucleus, solvent,
 %   data point count) are extracted from named parameter blocks in the file header.
-%   FID samples are read as sequential real/imaginary pairs from the data region.
+%   For 1D data the data region holds all real samples followed by all
+%   imaginary samples. 2D and arrayed data are stored as submatrices (tiles);
+%   see readJdfSections.
+%   The group delay of the digital filter is computed from the filter
+%   parameters (digital_filter, orders, factors) and the FID is shifted left
+%   by the rounded number of points; params.grpdly keeps the fraction. With
+%   digital_filter other than TRUE the delay is 0. When the parameters are
+%   missing or unreadable the delay is also 0 and the warning
+%   nmr:io:loadJeol:filterUnknown is raised.
 %   This implementation was derived from analysis of publicly available JEOL data
 %   files for interoperability purposes.
 %
@@ -126,11 +134,10 @@ function nmrData = buildJeol1D(dataPath, params)
     nmrData.proc.ph0               = 0;
     nmrData.proc.ph1               = 0;
     nmrData.proc.grpdly_corrected    = grpdlyApplied;  % GRPDLY-01a
-    % After correctGrpdly, FID(1) is at t=grpdly (not t=0). The standard
-    % NMR first-point correction (FID(1)/2) does not apply here because the
-    % DC half-point artifact only arises at the true t=0 sample.
-    % Set this flag so doFFT can skip its firstPointCorr for JEOL data.
-    nmrData.proc.first_point_corr_skip = true;          % S03-T3
+    % The digital filter makes the first point left after the shift roughly half
+    % of the signal already, so doFFT must not halve it again. Without a shift
+    % the first point is at t = 0 and the usual correction applies.
+    nmrData.proc.first_point_corr_skip = grpdlyApplied;  % S03-T3
 
     % info
     nmrData.info.vendor           = 'JEOL';
@@ -153,8 +160,23 @@ end
 % ====================================================================
 function nmrData = buildJeol2D(dataPath, params)
     % --- Read 2D FID matrix ---
-    % Layout: nF1 rows, each row = real[0..nF2-1] then imag[0..nF2-1]
-    [fidMatrix, dtype2d] = readJdfFid2D(dataPath, params);
+    sections = readJdfSections(dataPath, params);
+    if numel(sections) == 4
+        % (complex, complex): echo (sections 1, 2) and anti-echo (3, 4).
+        % Columns are interleaved echo / anti-echo as doFFT2D expects.
+        echo      = complex(sections{1}, sections{2});
+        antiEcho  = complex(sections{3}, sections{4});
+        nIncr     = size(echo, 2);
+        fidMatrix = complex(zeros(size(echo, 1), 2 * nIncr));
+        fidMatrix(:, 1:2:end) = echo;
+        fidMatrix(:, 2:2:end) = antiEcho;
+        fnmode    = 'Echo-AntiEcho';
+    else
+        % (real_complex, real_complex): one complex matrix, N-type in F1
+        fidMatrix = complex(sections{1}, sections{2});
+        nIncr     = size(fidMatrix, 2);
+        fnmode    = 'QF-N';
+    end
     [nF2actual, nF1actual] = size(fidMatrix);
     nmr.util.log.debug('JDF 2D FID read: %d x %d (F2 x F1)', nF2actual, nF1actual);
 
@@ -165,7 +187,7 @@ function nmrData = buildJeol2D(dataPath, params)
     time_f2 = (0:nF2actual-1)' / params.sw_hz;
 
     % F1 time axis (evolution dimension): sw2_hz is F1 spectral width
-    time_f1 = (0:nF1actual-1) / params.sw2_hz;
+    time_f1 = (0:nIncr-1) / params.sw2_hz;
 
     % F1 BF in MHz (F1 carrier frequency block is stored in Hz)
     bf2_mhz = params.bf2_hz / 1e6;
@@ -188,15 +210,6 @@ function nmrData = buildJeol2D(dataPath, params)
                 bf2_mhz, params.nucleus);
         end
     end
-
-    % Determine FnMODE for JEOL 2D data
-    % JEOL Delta JDF stores each t1 increment as a complex FID
-    % (real = cos-modulated component, imag = sin-modulated component)
-    % encoded within the real/imag interleave of readJdfFid2D.
-    % This means the F1 signal is ALREADY complex; no Bruker-style
-    % odd/even States interleaving is needed. Use 'QF' (direct complex FFT)
-    % for all JEOL 2D datasets.
-    fnmode = 'QF';
 
     % raw
     % JEOL-FID-01: conjugate to correct JEOL imaginary sign convention
@@ -234,9 +247,13 @@ function nmrData = buildJeol2D(dataPath, params)
     nmrData.params.npts_f1    = nF1actual;
     nmrData.params.ni_f1      = nF1actual;
     nmrData.params.nucleus_f1 = normalizeJeolNucleus(params.nucleus2);
-    nmrData.params.ref_ppm_f1 = 0;
-    nmrData.params.fnmode_f1  = fnmode;  % 'QF'
-    nmrData.params.dtype_2d   = dtype2d; % 'float32' or 'float64' as detected
+    if isfinite(params.y_offset_ppm)
+        nmrData.params.ref_ppm_f1 = params.y_offset_ppm;
+    else
+        nmrData.params.ref_ppm_f1 = 0;
+    end
+    nmrData.params.fnmode_f1  = fnmode;  % 'QF-N' or 'Echo-AntiEcho' (ADR-034)
+    nmrData.params.dtype_2d   = params.layout.precision;  % 'float32' or 'float64'
 
     % proc
     nmrData.proc.isFT              = false;
@@ -244,12 +261,16 @@ function nmrData = buildJeol2D(dataPath, params)
     nmrData.proc.ph0               = 0;
     nmrData.proc.ph1               = 0;
     nmrData.proc.grpdly_corrected  = grpdlyApplied;  % GRPDLY-01b
+    % F2 only: doFFT2D still halves the first point in F1 (ADR-002 rev.2)
+    nmrData.proc.first_point_corr_skip = grpdlyApplied;
 
     % info
     nmrData.info.vendor           = 'JEOL';
     nmrData.info.source_path      = dataPath;
     nmrData.info.orig_header      = params;
-    nmrData.info.carrier_relative = ~isfinite(params.x_offset_ppm);  % CAL-01f/CAL-01x
+    % CAL-01f/CAL-01x: false only when both axes are standard-referenced
+    nmrData.info.carrier_relative = ...
+        ~(isfinite(params.x_offset_ppm) && isfinite(params.y_offset_ppm));
 
     % --- Validate ---
     nmr.io.validateNmrData(nmrData);
@@ -273,32 +294,37 @@ function nmrData = buildJeolArrayed(dataPath, params)
 % Output: nmrData.raw.fid is (nF2 x nF1_arr) complex double matrix.
 %   dim=1 with nblocks=nF1_arr (each column = one FID at one arrayed delay).
 
-    nF1 = params.nF1_arr;
-    nF2 = params.nF2_arr;
+    if params.layout.ndim == 2
+        % Tiled 2-D storage: real and imaginary sections
+        sections  = readJdfSections(dataPath, params);
+        fidMatrix = complex(sections{1}, sections{2});
+        [nF2, nF1] = size(fidMatrix);
+        params.nF1_arr = nF1;
+    else
+        nF1 = params.nF1_arr;
+        nF2 = params.nF2_arr;
 
-    % --- Read arrayed FIDs (LE float64) ---
-    fh = fopen(dataPath, 'rb', 'ieee-le');
-    if fh == -1
-        error('nmr:io:loadJeol:cantOpen', 'Cannot open arrayed JDF from: %s', dataPath);
+        % --- Read arrayed FIDs (float64) ---
+        fh = fopen(dataPath, 'rb', dataByteOrder(params.endian));
+        if fh == -1
+            error('nmr:io:loadJeol:cantOpen', 'Cannot open arrayed JDF from: %s', dataPath);
+        end
+        c = onCleanup(@() fclose(fh));
+
+        fseek(fh, params.data_off_arr, 'bof');
+        nTotal = nF1 * nF2 * 2;
+        rawData = fread(fh, nTotal, 'float64');
+
+        if numel(rawData) < nTotal
+            error('nmr:io:loadJeol:truncatedArrayed', ...
+                'Arrayed JDF FID truncated: expected %d float64, got %d', ...
+                nTotal, numel(rawData));
+        end
+
+        % Each FID stored as re[nF2] + im[nF2] sequentially
+        raw2d     = reshape(rawData, nF2 * 2, nF1);  % (2*nF2) x nF1
+        fidMatrix = complex(raw2d(1:nF2, :), raw2d(nF2+1:end, :));
     end
-    c = onCleanup(@() fclose(fh));
-
-    fseek(fh, params.data_off_arr, 'bof');
-    nTotal = nF1 * nF2 * 2;
-    rawData = fread(fh, nTotal, 'float64');
-
-    if numel(rawData) < nTotal
-        error('nmr:io:loadJeol:truncatedArrayed', ...
-            'Arrayed JDF FID truncated: expected %d float64, got %d', ...
-            nTotal, numel(rawData));
-    end
-
-    % Reshape: each FID stored as re[nF2] + im[nF2] sequentially
-    % rawData layout: [FID1_re(nF2), FID1_im(nF2), FID2_re(nF2), FID2_im(nF2), ...]
-    raw2d    = reshape(rawData, nF2 * 2, nF1);  % (2*nF2) x nF1
-    realPart = raw2d(1:nF2, :);                  % nF2 x nF1
-    imagPart = raw2d(nF2+1:end, :);              % nF2 x nF1
-    fidMatrix = complex(realPart, imagPart);      % nF2 x nF1 complex double
 
     nmr.util.log.debug('JDF arrayed: read %d FIDs x %d pts (float64)', nF1, nF2);
 
@@ -358,6 +384,7 @@ function nmrData = buildJeolArrayed(dataPath, params)
     nmrData.proc.ph0               = 0;
     nmrData.proc.ph1               = 0;
     nmrData.proc.grpdly_corrected  = grpdlyApplied;
+    nmrData.proc.first_point_corr_skip = grpdlyApplied;  % ADR-002 rev.2
 
     % info
     nmrData.info.vendor           = 'JEOL';
@@ -389,23 +416,21 @@ function params = parseJdfHeader(filepath)
 %   2) Reading fixed binary header fields (always big-endian):
 %        data_points[0] -- authoritative FID complex point count
 %        data_start     -- authoritative byte offset of FID data
-%   3) Reading the context block (pulse-program text) immediately after the
-%      FID data for the digital filter group delay pattern; that value
-%      is authoritative for group delay in complex output points (S03-T3).
-%      NOTE: the parameter block for the decimation register contains
-%      the X90 pulse width (us), NOT the group delay.
+%   3) Reading the context block (pulse-program text) after the FID data for
+%      the spectrum centre (x_offset), used when the parameter table has none
 %   4) Scanning named parameter blocks for acquisition parameters:
-%      carrier frequency, spectral width, nucleus, solvent, GRPDLY, 2D dims.
-%   5) Overriding param-block-derived npts, 1D data_offset, and grpdly with
-%      binary header / context block values (Steps 2-3 > Step 4).
+%      carrier frequency, spectral width, nucleus, solvent, 2D dims.
+%   5) Overriding param-block-derived npts and 1D data_offset with binary
+%      header values (Step 2 > Step 4).
+%   6) Reading the parameter table, which also holds the digital filter
+%      parameters that give the group delay
 %
 % Background (S03-T1): A named parameter block stores the scan accumulation
 % count, NOT the FID complex point count. The authoritative FID length is
 % read from the fixed binary header.
 %
-% Background (S03-T3): The DECIMATION_REG parameter block stores the X90
-% pulse width (us), not the group delay. The context block text encodes the
-% digital filter group delay as part of a structured string field.
+% The DECIMATION_REG block stores the X90 pulse width (us), and the r:/g: text
+% of the pulse program does not give the group delay; neither is used.
 
     d = dir(filepath);
     filesize = d.bytes;
@@ -463,15 +488,17 @@ function params = parseJdfHeader(filepath)
         end
     end
 
-    % --- Pass 0b: Read context block for digital filter group delay ---
-    % The context block follows the FID data and contains pulse program text
-    % encoding digital filter parameters. The group delay is extracted from
-    % this text and takes precedence over the parameter block value (S03-T3).
-    ctx_grpdly = 0;
-    ctx_decimation_rate = -1;   % -1 = not found; 0 = found and is 0; N = found and is N
+    layout = readJdfLayout(filepath, filesize);
+
+    % --- Pass 0b: Read the context block for the spectrum centre ---
     ctx_x_offset_ppm = NaN;     % NaN until parsed from context block (CAL-01x)
+    y_offset_ppm = NaN;         % F1 centre (2D), from the parameter table
     if binhdr_npts > 0 && binhdr_data_start > 0
-        ctx_start_off = binhdr_data_start + double(binhdr_npts) * 2 * 8;
+        if layout.ndim == 2 && layout.data_length > 0
+            ctx_start_off = binhdr_data_start + layout.data_length;
+        else
+            ctx_start_off = binhdr_data_start + double(binhdr_npts) * 2 * 8;
+        end
         if ctx_start_off > 0 && ctx_start_off < filesize
             ctx_read_len = min(filesize - ctx_start_off, 30000);
             fh_ctx = fopen(filepath, 'rb');
@@ -481,53 +508,9 @@ function params = parseJdfHeader(filepath)
                 fclose(fh_ctx);
                 % Keep only printable ASCII to avoid binary garbage
                 ctx_text = char(ctx_raw(ctx_raw >= 32 & ctx_raw < 128)');
-                % Parse decimation_rate field (S03-T3 extension):
-                %   decimation_rate = 0  → no digital decimation; DECIMATION_REG float
-                %                         is the X90 pulse width (µs), NOT group delay.
-                %                         When = 0, the r:NNN,g:GGG line in the pulse
-                %                         program text describes the inactive filter and
-                %                         must NOT be used for grpdly.
-                %   decimation_rate = N  → oversampling active; use r:NNN,g:GGG pattern.
-                tok_dr = regexp(ctx_text, 'decimation_rate\s*[=>\s]+(\d+)', 'tokens', 'once');
-                if ~isempty(tok_dr)
-                    ctx_decimation_rate = round(str2double(tok_dr{1}));
-                    nmr.util.log.debug( ...
-                        'JDF context block: decimation_rate=%d', ctx_decimation_rate);
-                end
-                % Only parse pulse-program filter notation when decimation is active.
-                % When decimation_rate == 0, the r:NNN(MMM),g:GGG line describes an
-                % INACTIVE filter and its g: value must not be used as group delay.
-                if ctx_decimation_rate ~= 0   % active (>0) or not found (-1)
-                    % Pattern: r: NNN( MMM),g: GGG  (spaces are flexible)
-                    tok = regexp(ctx_text, ...
-                        'r:\s*\d+\s*\(\s*\d+\s*\)\s*,\s*g:\s*(\d+)', ...
-                        'tokens', 'once');
-                    if ~isempty(tok) && ~isempty(tok{1})
-                        val = str2double(tok{1});
-                        if val > 0 && val < 10000
-                            ctx_grpdly = round(val);
-                            nmr.util.log.debug( ...
-                                'JDF context block: DECIMATION_REG g=%d (S03-T3)', ...
-                                ctx_grpdly);
-                        end
-                    end
-                    if ctx_grpdly == 0
-                        % Fallback: rate-only "r:NNN" when g: is absent; use r/4
-                        tok2 = regexp(ctx_text, 'r:\s*(\d+)', 'tokens', 'once');
-                        if ~isempty(tok2)
-                            rate = str2double(tok2{1});
-                            if rate > 0 && rate < 100000
-                                ctx_grpdly = round(rate / 4);
-                                nmr.util.log.debug( ...
-                                    'JDF context block: g: absent; using r/4=%d', ...
-                                    ctx_grpdly);
-                            end
-                        end
-                    end
-                end
                 % CAL-01x: Parse spectrum window center offset (ppm relative to standard
                 % chemical shift reference: TMS for 1H/13C, CFCl3 for 19F).
-                % This defines the absolute ppm origin and is set as ref_ppm.
+                % Used as ref_ppm when the parameter table has no X_OFFSET.
                 tok_xoff = regexp(ctx_text, ...
                     'x_offset\s*=>\s*(-?\d+\.?\d*)\s*\[ppm\]', 'tokens', 'once');
                 if ~isempty(tok_xoff)
@@ -535,46 +518,6 @@ function params = parseJdfHeader(filepath)
                     nmr.util.log.debug( ...
                         'JDF context block: x_offset=%g ppm (ref_ppm origin)', ...
                         ctx_x_offset_ppm);
-                end
-            end
-        end
-    end
-
-    % --- Pass 0c: FID onset detection as grpdly fallback (S03-T3 extension) ---
-    % When the context block does not provide an explicit group delay
-    % (ctx_grpdly == 0 after Pass 0b), and the acquisition is non-decimated
-    % (ctx_decimation_rate == 0 or absent), the DECIMATION_REG parameter block
-    % float64 value is the X90 pulse width (µs), NOT the group delay.
-    %
-    % In this case, estimate grpdly from the FID envelope maximum in the first
-    % 500 complex points. The hardware dead-time / low-order FIR delay shifts
-    % the FID onset away from pt 1; the max amplitude position approximates
-    % the group delay. Verified against nmrglue for chemserv_jeol datasets:
-    %   1-butanol FID max at 0-based pt 21 = grpdly 21
-    %   2-butanone FID max at 0-based pt 21 = grpdly 21
-    %   Rutin qHNMR FID max at 0-based pt 20 = grpdly 20
-    %   Chalcone 13C FID max at 0-based pt 63 = grpdly 63   (S03-T3)
-    if ctx_grpdly == 0 && binhdr_data_start > 0 && binhdr_npts > 0
-        onset_check_max = min(double(binhdr_npts), 500);
-        fh_onset = fopen(filepath, 'rb', 'ieee-le');
-        if fh_onset ~= -1
-            fseek(fh_onset, binhdr_data_start, 'bof');
-            onset_real = fread(fh_onset, onset_check_max, 'float64');
-            fseek(fh_onset, binhdr_data_start + double(binhdr_npts) * 8, 'bof');
-            onset_imag = fread(fh_onset, onset_check_max, 'float64');
-            fclose(fh_onset);
-            if numel(onset_real) == onset_check_max && numel(onset_imag) == onset_check_max
-                onset_fid = onset_real - 1i * onset_imag;
-                [~, max_k] = max(abs(onset_fid));
-                % Only apply if:
-                %   (a) peak is clearly not at pt 1 (max_k > 3 guards against noise)
-                %   (b) peak is in the first half (suggests hardware dead-time,
-                %       not a legitimate multi-peak FID that peaks late)
-                if max_k > 3 && max_k <= onset_check_max / 2
-                    ctx_grpdly = max_k - 1;
-                    nmr.util.log.debug( ...
-                        'JDF: FID onset detection: grpdly=%d (max at pt %d, S03-T3 fallback)', ...
-                        ctx_grpdly, max_k);
                 end
             end
         end
@@ -597,7 +540,16 @@ function params = parseJdfHeader(filepath)
                   (scan.npts == 0) && ...
                   (~isnan(scan.sw2_hz) && scan.sw2_hz > 0) && ...
                   (scan.x_points_u32 > 0);
-    if isOldFormat
+    if layout.ndim == 2
+        % The header tells the shape; a real F1 axis means arrayed FIDs.
+        % (complex, complex) is always a plane: the named-block scan behind
+        % isOldFormat can read a converted HSQC as a legacy arrayed file
+        scan.is_arrayed   = (isOldFormat && ~isequal(layout.axis, [3 3])) || ...
+                            layout.axis(2) == 1;
+        scan.nF2_arr      = layout.valid(1) * scan.is_arrayed;
+        scan.nF1_arr      = layout.valid(2) * scan.is_arrayed;
+        scan.data_off_arr = binhdr_data_start * scan.is_arrayed;
+    elseif isOldFormat
         scan.bf_hz  = scan.bf2_hz * 1e6;    % Y_OFFSET MHz -> Hz
         scan.sw_hz  = scan.sw2_hz * 1e3;    % Y_FREQ kHz -> Hz
         nF1_arr     = scan.x_points_u32 + 1;
@@ -653,47 +605,58 @@ function params = parseJdfHeader(filepath)
         end
     end
 
-    % --- BIN-HDR: Override nF1 from data_length (NUC-A8 BUG-03b) ---
-    % For echo-antiecho gradient-selected 2D experiments (sensitivity-enhanced HSQC
-    % etc.), a named parameter block stores the number of t1 evolution periods, not
-    % the number of stored FID rows. Echo-antiecho stores 2 FIDs per t1 period, so
-    % actual stored rows = 2 × (parameter block value).
-    % The binary header data_length field is authoritative for the total FID byte count.
-    % Override ONLY when neither float32 nor float64 nF1 from data_length matches
-    % the parameter block value; otherwise trust parameter blocks.
-    if scan.nF1 > 0 && scan.nF2 > 0 && binhdr_data_length > 0
-        nF1_f64 = binhdr_data_length / (scan.nF2 * 16);   % float64: 2×8 bytes/complex pt
-        nF1_f32 = binhdr_data_length / (scan.nF2 * 8);    % float32: 2×4 bytes/complex pt
-        f64_int = abs(nF1_f64 - round(nF1_f64)) < 0.01;
-        f32_int = abs(nF1_f32 - round(nF1_f32)) < 0.01;
-        f64_matches = f64_int && (round(nF1_f64) == scan.nF1);
-        f32_matches = f32_int && (round(nF1_f32) == scan.nF1);
-        if ~f64_matches && ~f32_matches && f64_int
-            % Neither f32 nor f64 nF1 matches param block; derive from float64 data_length
-            % (float64 is dominant for JEOL 2D; echo-antiecho doubles the row count)
-            nF1_dl = round(nF1_f64);
-            if nF1_dl > 0
-                nmr.util.log.info( ...
-                    'JDF 2D: nF1 %d -> %d (data_length=%d echo-antiecho override)', ...
-                    scan.nF1, nF1_dl, binhdr_data_length);
-                scan.nF1 = nF1_dl;
-            end
-        end
+    % --- Parameter table: the authoritative source when present ---
+    % scanParamBlocks reads each value from the record that follows the name.
+    % For the sweep width that record is X_SWEEP_CLIPPED (the display width),
+    % which is narrower than the sampled width X_SWEEP (JEOL-SW-01).
+    table = readParamTable(filepath, filesize);
+    scan.bf_hz = tableFrequency(table, 'x_freq',  scan.bf_hz);
+    scan.sw_hz = tableFrequency(table, 'x_sweep', scan.sw_hz);
+    if isfield(table, 'x_domain') && ~isempty(table.x_domain.value)
+        scan.nucleus = table.x_domain.value;
     end
 
-    % --- CTX-GRPDLY: Override grpdly from context block (S03-T3) ---
-    % The 8-byte value in the DECIMATION_REG parameter block contains the
-    % X90 pulse width (µs), which is NOT the group delay.  Use the g: value
-    % extracted from the context block text (Pass 0b), or the FID onset
-    % position (Pass 0c), as authoritative.
-    if ctx_grpdly > 0
-        if scan.grpdly ~= ctx_grpdly
-            nmr.util.log.debug( ...
-                'JDF: grpdly %.3f -> %d (context/onset override, S03-T3)', ...
-                scan.grpdly, ctx_grpdly);
-        end
-        scan.grpdly = ctx_grpdly;
+    % The first axis of an FID is in seconds, that of a processed spectrum in
+    % ppm (unit code 26) or Hz (13, with an SI prefix in the first byte)
+    if layout.ndim == 1 && ismember(layout.unit(2), [13 26])
+        error('nmr:io:loadJeol:unsupportedProcessed', ...
+            ['Processed JEOL spectra (axis in ppm or Hz) are not supported; ' ...
+             'load the measured FID instead: %s'], filepath);
     end
+    if layout.ndim > 2
+        error('nmr:io:loadJeol:unsupportedLayout', ...
+            '%d-dimensional JDF data are not supported: %s', layout.ndim, filepath);
+    end
+    if layout.ndim == 2 && isNusTable(table)
+        error('nmr:io:loadJeol:unsupportedNus', ...
+            'Non-uniformly sampled (NUS) 2D data are not supported: %s', filepath);
+    end
+    if layout.ndim == 2
+        % F1 parameters from the table; point counts from the header
+        if ~isempty(fieldnames(table))
+            scan.bf2_hz = tableFrequency(table, 'y_freq',  NaN);
+            scan.sw2_hz = tableFrequency(table, 'y_sweep', scan.sw2_hz);
+            if isfield(table, 'y_domain')
+                scan.nucleus2 = table.y_domain.value;
+            end
+        end
+        scan.npts = layout.valid(1);
+        scan.nF2  = layout.valid(1);
+        scan.nF1  = layout.valid(2);
+        % The text does not hold the F1 centre, or writes it as an expression
+        % such as "y_offset = x_offset"
+        y_offset_ppm = tablePpm(table, 'y_offset', NaN);
+    end
+    % Group delay of the digital filter (1-D, 2-D and arrayed data alike)
+    [grpdly, filterKnown] = filterDelay(table);
+    if ~filterKnown
+        warning('nmr:io:loadJeol:filterUnknown', ...
+            ['The digital filter parameters (digital_filter, orders, factors) are ' ...
+             'missing or unreadable; the group delay is not corrected: %s'], filepath);
+    end
+
+    % Spectrum centre in ppm; the pulse program text is the fallback
+    ctx_x_offset_ppm = tablePpm(table, 'x_offset', ctx_x_offset_ppm);
 
     % --- Validate required fields ---
     if isnan(scan.bf_hz)
@@ -714,7 +677,7 @@ function params = parseJdfHeader(filepath)
     % For 2D JEOL JDF: data_offset = filesize - nF1 * nF2 * 2 * 4  (float32, single)
     % For 1D JEOL JDF: data_offset = filesize - npts * 2 * 8        (float64, double)
     % For arrayed: data_offset derived from last-block position (scan.is_arrayed)
-    is2D = ~isempty(scan.nucleus2) && scan.nF2 > 0 && scan.nF1 > 0;
+    is2D = layout.ndim == 2;
 
     if scan.is_arrayed
         % J-03: arrayed format uses forward data_offset (last block + 64)
@@ -767,11 +730,12 @@ function params = parseJdfHeader(filepath)
     % --- Pack output ---
     params.bf          = scan.bf_hz / 1e6;   % Hz -> MHz
     params.sw_hz       = scan.sw_hz;
+    params.layout      = layout;
     params.npts        = double(scan.npts);
     params.at          = double(scan.npts) / scan.sw_hz;
     params.nucleus     = nucleus;
     params.solvent     = scan.solvent;
-    params.grpdly        = scan.grpdly;  % digital filter group delay (complex pts)
+    params.grpdly        = grpdly;  % digital filter group delay (complex pts)
     params.x_offset_ppm  = ctx_x_offset_ppm;  % NaN = not in context block; ref_ppm=0 fallback
     params.is_arrayed    = scan.is_arrayed;
     params.nF1_arr     = scan.nF1_arr;
@@ -813,7 +777,107 @@ function params = parseJdfHeader(filepath)
         params.nucleus2      = scan.nucleus2;
         params.nF2           = scan.nF2;
         params.nF1           = scan.nF1;
-        params.data_length_2d = binhdr_data_length;  % BUG-03b: authoritative FID byte count
+        params.y_offset_ppm  = y_offset_ppm;
+    end
+end
+
+%% ====================================================================
+%  readParamTable - Read the parameter table of a JDF file
+%  ====================================================================
+function table = readParamTable(filepath, filesize)
+% The fixed header gives the position of the table (big-endian uint32 at byte
+% 1212). The table starts with four uint32 values (record size, first index,
+% last index, total size) followed by 64-byte records:
+%   6 bytes scaler | 10 bytes unit | 16 bytes value | uint32 type | 28 bytes name
+% Returns a struct with one field per parameter (lowercase name), each with
+% .value (char or double), .prefix (power of 1000) and .unit (unit code).
+% The struct is empty when the file has no table in this layout.
+
+    table = struct();
+    fh = fopen(filepath, 'rb', 'ieee-be');
+    if fh == -1 || filesize < 1296
+        return
+    end
+    fseek(fh, 8, 'bof');
+    littleEndian = fread(fh, 1, 'uint8') == 1;
+    fseek(fh, 1212, 'bof');
+    start = fread(fh, 1, 'uint32');
+    fclose(fh);
+    if start <= 0 || start + 16 >= filesize
+        return
+    end
+
+    fh = fopen(filepath, 'rb', dataByteOrder(littleEndian));
+    c = onCleanup(@() fclose(fh));
+    fseek(fh, start, 'bof');
+    head = fread(fh, 4, 'uint32');
+    if numel(head) < 4 || head(1) ~= 64 || head(3) >= (filesize - start) / 64
+        return
+    end
+
+    for k = 0:head(3)
+        fseek(fh, start + 16 + 64 * k, 'bof');
+        record = fread(fh, 64, '*uint8')';
+        if numel(record) < 64, break; end
+        name = strtrim(char(record(37:64)));
+        name = lower(strtrim(strtok(name, char(0))));
+        if isempty(name), continue; end
+        field = matlab.lang.makeValidName(name);
+        if isfield(table, field), continue; end
+
+        fseek(fh, start + 16 + 64 * k + 16, 'bof');
+        switch double(typecastValue(record(33:36), 'uint32', littleEndian))
+            case 0
+                value = strtrim(strtok(char(record(17:32)), char(0)));
+            case 1
+                value = double(fread(fh, 1, 'int32'));
+            case 2
+                value = fread(fh, 1, 'float64');
+            otherwise
+                continue
+        end
+
+        % unit byte 1: high nibble = signed SI prefix, unit byte 2: unit code
+        prefix = floor(double(record(7)) / 16);
+        if prefix > 7, prefix = prefix - 16; end
+        table.(field) = struct('value', value, 'prefix', -prefix, 'unit', double(record(8)));
+    end
+end
+
+function order = dataByteOrder(endianByte)
+% Byte order of the parameter and data sections (header byte 8: 1 = little).
+% The fixed header itself is always big-endian.
+    order = 'ieee-be';
+    if endianByte == 1, order = 'ieee-le'; end
+end
+
+function v = typecastValue(bytes, type, littleEndian)
+    v = typecast(uint8(bytes), type);
+    if ~littleEndian, v = swapbytes(v); end
+end
+
+function hz = tableFrequency(table, name, fallback)
+% Value of a frequency parameter in Hz, or fallback when it is not available.
+    hz = fallback;
+    if isfield(table, name) && table.(name).unit == 13 && isnumeric(table.(name).value)
+        hz = table.(name).value * 1000^table.(name).prefix;
+    end
+end
+
+function tf = isNusTable(table)
+% A NUS data set carries a sampling list (Y_nuslist) or says so in its method.
+    tf = isfield(table, 'y_nuslist');
+    name = matlab.lang.makeValidName('method.linear_or_nus');
+    if ~tf && isfield(table, name)
+        tf = strcmpi(table.(name).value, 'nus');
+    end
+end
+
+function ppm = tablePpm(table, name, fallback)
+% Value of a parameter given in ppm, or fallback when it is not available.
+    ppm = fallback;
+    if isfield(table, name) && table.(name).unit == 26 && isnumeric(table.(name).value)
+        ppm = table.(name).value;
     end
 end
 
@@ -833,7 +897,6 @@ function scan = scanParamBlocks(filepath, filesize)
     scan.nucleus = '';
     scan.solvent = '';
     scan.shim_solvent = '';  % CAL-01g: fallback from SHIM_DELAY_STATE
-    scan.grpdly  = 0;    % digital filter group delay in complex points
     % 2D fields
     scan.bf2_hz  = NaN;
     scan.sw2_hz  = NaN;
@@ -937,12 +1000,6 @@ function scan = scanParamBlocks(filepath, filesize)
                 if u32_le > 0
                     scan.nF1 = max(scan.nF1, u32_le);
                 end
-            case 'DECIMATION_REG'
-                % Digital filter group delay in complex points (fractional).
-                % Applied as circular left-shift (ADR-002 analog for JEOL).
-                if isfinite(f64_le) && f64_le > 0 && f64_le < 256
-                    scan.grpdly = f64_le;
-                end
             case 'X_POINTS'
                 % J-03: old-format arrayed JDF stores number of indirect-dimension
                 % increments here (nF1 - 1). E.g. x_points=7 -> 8 arrayed FIDs.
@@ -976,7 +1033,7 @@ function scan = scanParamBlocks(filepath, filesize)
 end
 
 %% ====================================================================
-%  readJdfFid - Read sequential LE float64 FID from data_offset
+%  readJdfFid - Read sequential float64 FID from data_offset
 %  ====================================================================
 function fidOut = readJdfFid(filepath, params)
 % JEOL Delta stores 1D FID in non-interleaved format:
@@ -985,7 +1042,7 @@ function fidOut = readJdfFid(filepath, params)
 % after the FID samples. These bytes, interpreted as float64, produce
 % absurdly large values (|v| > 1e100). We detect this to find valid data length.
 
-    fh = fopen(filepath, 'rb', 'ieee-le');
+    fh = fopen(filepath, 'rb', dataByteOrder(params.endian));
     if fh == -1
         error('nmr:io:loadJeol:cantOpen', 'Cannot open FID from: %s', filepath);
     end
@@ -1036,130 +1093,142 @@ function fidOut = readJdfFid(filepath, params)
 end
 
 %% ====================================================================
-%  readJdfFid2D - Read sequential LE 2D FID matrix with auto float32/float64 detection
+%  readJdfLayout - Shape of the data block, from the fixed header
 %  ====================================================================
-function [fidMatrix, dtypeUsed] = readJdfFid2D(filepath, params)
-% JEOL Delta 2D FID layout (per row, row = one F1 increment):
-%   real[0..nF2-1]   (LE float32 or float64)
-%   imag[0..nF2-1]   (LE float32 or float64)
-% nF1 such rows; stored sequentially after data_offset.
-%
-% Auto-detection (BUG-02a): try float32 first; if probe row contains NaN
-% or extreme values (>1e20) fall back to float64 with recalculated offset.
-%
-% Returns: (nF2 x nF1) complex double matrix, and dtypeUsed ('float32'|'float64').
+function layout = readJdfLayout(filepath, filesize)
+% Fields: ndim, format (1 = 1-D, 2 = 2-D, 12 = small 2-D), precision, axis
+% (type per dimension: 1 real, 3 complex, 4 real_complex), points (stored),
+% valid (points up to data_offset_stop) and data_length (bytes).
+    layout = struct('ndim', 0, 'format', 0, 'precision', 'float64', ...
+        'axis', [0 0], 'points', [0 0], 'valid', [0 0], 'data_length', 0, ...
+        'unit', [0 0]);
+    if filesize < 1296, return; end
 
-    nF2 = params.nF2;
-    nF1 = params.nF1;
-    nTotal = nF1 * nF2 * 2;   % real + imag for all rows
+    fh = fopen(filepath, 'rb', 'ieee-be');
+    if fh == -1, return; end
+    c = onCleanup(@() fclose(fh));
 
-    fh = fopen(filepath, 'rb', 'ieee-le');
+    fseek(fh, 12, 'bof');
+    layout.ndim = fread(fh, 1, 'uint8');
+    fseek(fh, 14, 'bof');
+    typeByte = fread(fh, 1, 'uint8');
+    layout.format = mod(typeByte, 64);
+    if floor(typeByte / 64) == 1, layout.precision = 'float32'; end
+    fseek(fh, 24, 'bof');
+    layout.axis = fread(fh, 2, 'uint8').';
+    fseek(fh, 176, 'bof');
+    layout.points = fread(fh, 2, 'uint32').';
+    fseek(fh, 240, 'bof');
+    stop = fread(fh, 2, 'uint32').';
+    fseek(fh, 32, 'bof');
+    layout.unit = fread(fh, 2, 'uint8').';   % unit of the first axis
+    layout.valid = layout.points;
+    partial = stop < layout.points;     % stop is the 0-based last valid point
+    layout.valid(partial) = stop(partial) + 1;
+    fseek(fh, 1288, 'bof');
+    layout.data_length = double(fread(fh, 1, 'uint64'));
+end
+
+%% ====================================================================
+%  readJdfSections - Read the tiled data block of 2-D (and arrayed) JDF
+%  ====================================================================
+function sections = readJdfSections(filepath, params)
+% The data block holds one (nF2 x nF1) matrix per section: real and imaginary
+% for (real_complex, real_complex) and (complex, real) data, four sections for
+% (complex, complex). Each matrix is stored as square submatrices, x running
+% fastest inside a submatrix and submatrices running x first. The edge is 32
+% points (Two_D) or 4 points (Small_Two_D).
+
+    layout = params.layout;
+    switch layout.format
+        case 2,  edge = 32;
+        case 12, edge = 4;
+        otherwise, edge = 0;
+    end
+    if isequal(layout.axis, [3 3])
+        nSections = 4;
+    elseif isequal(layout.axis, [4 4]) || isequal(layout.axis, [3 1])
+        nSections = 2;
+    else
+        nSections = 0;
+    end
+    nx = layout.points(1);
+    ny = layout.points(2);
+    if edge == 0 || nSections == 0 || mod(nx, edge) ~= 0 || mod(ny, edge) ~= 0
+        error('nmr:io:loadJeol:unsupportedLayout', ...
+            ['Unsupported JDF data layout (data format %d, axis types %d and %d, ' ...
+             '%d x %d points): %s'], ...
+            layout.format, layout.axis(1), layout.axis(2), nx, ny, filepath);
+    end
+
+    nTotal = nx * ny * nSections;
+    width = 8;
+    if strcmp(layout.precision, 'float32'), width = 4; end
+    % Bytes after the data block hold other things and are not FID points
+    if layout.data_length > 0 && nTotal * width > layout.data_length
+        error('nmr:io:loadJeol:truncatedData2D', ...
+            'JDF 2D data block is too short: %d bytes declared, %d needed: %s', ...
+            layout.data_length, nTotal * width, filepath);
+    end
+
+    fh = fopen(filepath, 'rb', dataByteOrder(params.endian));
     if fh == -1
         error('nmr:io:loadJeol:cantOpen', 'Cannot open 2D FID from: %s', filepath);
     end
     c = onCleanup(@() fclose(fh));
+    fseek(fh, params.data_offset, 'bof');
 
-    fseek(fh, 0, 'eof');
-    filesize = ftell(fh);
-
-    offset = params.data_offset;   % data_start from JDF binary header (authoritative)
-
-    % --- Determine dtype from data_length when available (NUC-A8 BUG-03b) ---
-    % If data_length_2d is known, resolve float32 vs float64 without probing:
-    %   float32: data_length == nF1 × nF2 × 2 × 4
-    %   float64: data_length == nF1 × nF2 × 2 × 8
-    % Avoids ambiguity when float64 data is probed as float32 at data_start.
-    rawData   = [];
-    dtypeUsed = '';
-    if isfield(params, 'data_length_2d') && params.data_length_2d > 0
-        dl = params.data_length_2d;
-        if dl == int64(nF1) * int64(nF2) * 2 * 8
-            dtypeUsed = 'float64';
-        elseif dl == int64(nF1) * int64(nF2) * 2 * 4
-            dtypeUsed = 'float32';
-        end
-    end
-
-    if ~isempty(dtypeUsed)
-        % dtype resolved from data_length --- read directly at data_start
-        fseek(fh, offset, 'bof');
-        rawData = fread(fh, nTotal, dtypeUsed);
-        nmr.util.log.debug( ...
-            'JDF 2D: reading %d×%d as %s from offset=%d (data_length match)', ...
-            nF2, nF1, dtypeUsed, offset);
-    else
-        % dtype unknown: probe float32 first, fall back to float64
-        % (legacy path for JDF without data_length in header)
-        offset32 = offset;
-        offset64 = filesize - int64(nF1) * int64(nF2) * 2 * 8;
-        dtypeUsed = 'float32';
-
-        if offset32 >= 0
-            fseek(fh, offset32, 'bof');
-            probeRow = fread(fh, nF2 * 2, 'float32');
-            finiteVals = probeRow(isfinite(probeRow));
-            hasNaN     = numel(finiteVals) < numel(probeRow);
-            hasExtreme = ~isempty(finiteVals) && max(abs(finiteVals)) > 1e20;
-
-            if ~hasNaN && ~hasExtreme
-                fseek(fh, offset32, 'bof');
-                rawData = fread(fh, nTotal, 'float32');
-                dtypeUsed = 'float32';
-            end
-        end
-
-        if isempty(rawData)
-            if offset64 < 0
-                error('nmr:io:loadJeol:truncatedData2D', ...
-                    'JDF 2D: float64 offset=%d invalid (filesize=%d, nF1=%d, nF2=%d)', ...
-                    offset64, filesize, nF1, nF2);
-            end
-            nmr.util.log.info( ...
-                'JDF 2D: float32 probe inconclusive; retrying as float64 (offset32=%d, offset64=%d)', ...
-                offset32, offset64);
-            fseek(fh, offset64, 'bof');
-            rawData = fread(fh, nTotal, 'float64');
-            dtypeUsed = 'float64';
-        end
-    end
-
-    if numel(rawData) < nTotal
+    values = fread(fh, nTotal, layout.precision);
+    if numel(values) < nTotal
         error('nmr:io:loadJeol:truncatedData2D', ...
             'JDF 2D FID truncated: expected %d values (%s), got %d', ...
-            nTotal, dtypeUsed, numel(rawData));
+            nTotal, layout.precision, numel(values));
     end
 
-    % Reshape: each row is (real[nF2] + imag[nF2]) = 2*nF2 values
-    % rawData layout: [row1_real(nF2), row1_imag(nF2), row2_real(nF2), ...]
-    raw2d    = reshape(rawData, nF2 * 2, nF1);   % (2*nF2) x nF1
-    realPart = raw2d(1:nF2, :);                   % nF2 x nF1
-    imagPart = raw2d(nF2+1:end, :);               % nF2 x nF1
-    fidMatrix = complex(double(realPart), double(imagPart));  % nF2 x nF1
-
-    nmr.util.log.debug('JDF 2D: read %d x %d FID as %s', nF2, nF1, dtypeUsed);
-
-    % --- Sanity check: detect F1 columns with corrupted (Inf/NaN or extreme) values
-    % JEOL Delta sometimes writes metadata or zero-padding into the last t1 increment
-    % which, when cast to float64, produces astronomically large values.
-    colMax   = max(abs(fidMatrix), [], 1);           % [1 x nF1] per-column max
-    finiteVals = colMax(isfinite(colMax));
-    if ~isempty(finiteVals)
-        % Use 90th percentile so outlier columns don't inflate the reference
-        normalMax = prctile(finiteVals, 90);
-        if normalMax < eps; normalMax = 1; end
-        badCols = ~isfinite(colMax) | (colMax > normalMax * 1e6);
-        nBad = sum(badCols);
-        if nBad > 0
-            nmr.util.log.warn( ...
-                'JDF 2D: %d corrupted F1 column(s) detected and zeroed (colMax > 1e6 x normal)', ...
-                nBad);
-            fidMatrix(:, badCols) = 0;
-        end
+    sections = cell(1, nSections);
+    for s = 1:nSections
+        tiles  = values((s-1) * nx * ny + (1:nx*ny));
+        tiles  = reshape(tiles, edge, edge, nx/edge, ny/edge);
+        matrix = reshape(permute(tiles, [1 3 2 4]), nx, ny);
+        sections{s} = matrix(1:layout.valid(1), 1:layout.valid(2));
     end
+    nmr.util.log.debug('JDF: read %d section(s) of %d x %d (%s)', ...
+        nSections, nx, ny, layout.precision);
 end
 
 %% ====================================================================
-%  correctGrpdly - Remove JEOL digital filter group delay (DECIMATION_REG)
+%  filterDelay - Group delay of the digital filter, from its parameters
+%  ====================================================================
+function [delay, known] = filterDelay(table)
+% 'orders' is "n o1 ... on" (number of stages and their filter orders) and
+% 'factors' the decimation factor of each stage. In output points:
+%   delay = sum_i (o_i - 1) / prod(factors(i:n)) / 2
+% The delay is 0 when digital_filter is not TRUE. known is false when the
+% parameters needed to decide are missing or unreadable.
+    delay = 0;
+    known = false;
+    if ~isfield(table, 'digital_filter'), return; end
+    if ~strcmpi(table.digital_filter.value, 'TRUE')
+        known = true;
+        return
+    end
+    if ~all(isfield(table, {'orders', 'factors'})), return; end
+    orders  = sscanf(table.orders.value, '%f').';
+    factors = sscanf(table.factors.value, '%f').';
+    if isempty(orders), return; end
+    n = orders(1);
+    if n < 1 || n ~= round(n) || numel(orders) < n + 1 || numel(factors) < n || ...
+            any(factors(1:n) <= 0)
+        return
+    end
+    for i = 1:n
+        delay = delay + (orders(i+1) - 1) / prod(factors(i:n)) / 2;
+    end
+    known = true;
+end
+
+%% ====================================================================
+%  correctGrpdly - Remove JEOL digital filter group delay
 %  Same algorithm as Bruker correctGrpdly (ADR-002 analog for JEOL).
 %  ====================================================================
 function [fidOut, corrected] = correctGrpdly(fidIn, grpdly)
@@ -1184,7 +1253,7 @@ function [fidOut, corrected] = correctGrpdly(fidIn, grpdly)
     fidOut = fidIn(idx, :);
     fidOut(end-shift+1:end, :) = 0;
     corrected = true;
-    nmr.util.log.debug('JEOL GRPDLY: left-shift %d pts (DECIMATION_REG=%.3f)', shift, grpdly);
+    nmr.util.log.debug('JEOL GRPDLY: left-shift %d pts (delay %.3f)', shift, grpdly);
 end
 
 %% ====================================================================

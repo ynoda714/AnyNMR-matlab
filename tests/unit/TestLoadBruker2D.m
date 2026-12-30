@@ -37,6 +37,15 @@ classdef TestLoadBruker2D < matlab.unittest.TestCase
     end
 
     %% --- Structure checks ---
+    methods
+        function removeDtypa(~, file)
+            text = regexprep(fileread(file), '##\$DTYPA=[^\n]*\n', '');
+            f = fopen(file, 'w');
+            fwrite(f, text, 'char');
+            fclose(f);
+        end
+    end
+
     methods (Test)
         function testStructureCreated(testCase)
             d = nmr.io.loadBruker(testCase.SynthPath);
@@ -170,7 +179,7 @@ classdef TestLoadBruker2D < matlab.unittest.TestCase
 
         function smokeTestCosyParamValues(testCase)
             % S-07 Phase 3: Phase 1 nmrglue 比較で確認した主要パラメータ値を検証する。
-            % 参照値: tools/_phase1_s07_bruker_cosy.py 実行結果
+            % Reference values computed independently with nmrglue.
             %   bf=600.130000 MHz, sw_hz_F2=6313.1313 Hz, npts=1024,
             %   ni_f1=128, sw_hz_F1=6305.1702 Hz, fnmode_f1='QF'
             root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
@@ -284,6 +293,21 @@ classdef TestLoadBruker2D < matlab.unittest.TestCase
                 'ref_ppm_f1 must equal acqu2s.O1/acqu2s.BF1 (ISSUE-S08-01 regression)');
         end
 
+        function testMissingDtypaIsReportedForAcqusOnly(testCase)
+            % DTYPA belongs to the data file, which acqus describes; TopSpin
+            % does not write it to acqu2s
+            tmpDir = string(tempname);
+            mkdir(tmpDir);
+            testCase.addTeardown(@() rmdir(tmpDir, 's'));
+            p = generateSyntheticBruker2D(tmpDir, 'npF2', 64, 'npF1', 8); %#ok<NASGU>
+            testCase.removeDtypa(fullfile(p, 'acqu2s'));
+            log = evalc('nmr.io.loadBruker(p);');
+            testCase.verifyFalse(contains(log, 'DTYPA not found'), log);
+            testCase.removeDtypa(fullfile(p, 'acqus'));
+            log = evalc('nmr.io.loadBruker(p);');
+            testCase.verifyTrue(contains(log, 'DTYPA not found'), log);
+        end
+
         function testRefPpmF1ZeroWhenO1Absent(testCase)
             % When acqu2s has no O1 field, ref_ppm_f1 must fall back to 0.
             % This covers synthetic data and older Bruker files without O1 in acqu2s.
@@ -294,7 +318,7 @@ classdef TestLoadBruker2D < matlab.unittest.TestCase
 
         function smokeTestBruker15NHsqcParamValues(testCase)
             % S-08 Phase 3: Verify key parameters for real Bruker 1H-15N HSQC data.
-            % Reference values from tools/_phase1_s08_bruker_15n_hsqc.py (2026-04-07).
+            % Reference values computed independently with nmrglue (2026-04-07).
             %   bf=600.130000 MHz, sw_hz=6602.1127 Hz, npts=2048
             %   bf_f1=60.810645 MHz, sw_hz_f1=1824.8175 Hz, ni_f1=512 (raw TD from acqu2s)
             %   fnmode_f1='Echo-AntiEcho', ref_ppm_f1=117.0 ppm
